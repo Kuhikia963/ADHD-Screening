@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#7e22ce" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>Clinical Screening Scoring Engine</title>
+    <meta name="description" content="ADHD Test clinical screening tool pairing a secure patient intake and payment portal with an empathetic voice companion and deterministic scoring engine." />
+    <meta property="og:title" content="Clinical Screening Scoring Engine" />
+    <meta property="og:description" content="ADHD Test clinical screening tool pairing a secure patient intake and payment portal with an empathetic voice companion and deterministic scoring engine." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+    <script>
+      // Safeguard against environments where window.fetch has only a getter
+      // Prevents "Uncaught TypeError: Cannot set property fetch of #<Window> which has only a getter"
+      (function () {
+        try {
+          var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+          var customFetch = nativeFetch;
+          Object.defineProperty(window, 'fetch', {
+            get: function () {
+              return customFetch;
+            },
+            set: function (fn) {
+              customFetch = fn;
+            },
+            configurable: true,
+            enumerable: true,
+          });
+        } catch (e) {
+          try {
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              var protoNativeFetch = Window.prototype.fetch;
+              var protoCustomFetch = protoNativeFetch;
+              Object.defineProperty(Window.prototype, 'fetch', {
+                get: function () {
+                  return protoCustomFetch;
+                },
+                set: function (fn) {
+                  protoCustomFetch = fn;
+                },
+                configurable: true,
+                enumerable: true,
+              });
+            }
+          } catch (e2) {
+            // Silently continue if environment is deeply locked
+          }
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
