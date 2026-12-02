@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -27,7 +27,7 @@ import {
   Languages,
   X,
 } from 'lucide-react';
-import { AppLanguage, VoiceSpeed } from '../services/voiceService';
+import { AppLanguage, VoiceService, VoiceSpeed } from '../services/voiceService';
 import {
   AnswerOption,
   QuestionScoreRecord,
@@ -144,6 +144,23 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
   const [showManualSimulator, setShowManualSimulator] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
+  // Gently keep the currently spoken option visible on compact mobile screens
+  useEffect(() => {
+    if (
+      interactionMode === 'read_only' ||
+      !isSpeaking ||
+      currentReadingOptionId === undefined ||
+      typeof window === 'undefined' ||
+      window.innerWidth >= 1024
+    ) {
+      return;
+    }
+    const el = document.getElementById(`option-card-${currentReadingOptionId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [currentReadingOptionId, isSpeaking, interactionMode]);
+
   // Get localized question text
   let questionDisplay = question.question_text;
   if (lang === 'hi') {
@@ -172,7 +189,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
   return (
     <div
       id="active-screening-card"
-      className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden transition-all pb-24 lg:pb-0 landscape:pb-16"
+      className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden transition-all"
     >
       {/* 1. Header Progress & Meta Banner */}
       <div className="bg-slate-50/80 border-b border-slate-200 px-3.5 sm:px-5 py-2.5 sm:py-3.5 landscape:py-2 landscape:px-3">
@@ -223,8 +240,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 id="nested-lang-toggle-en"
                 type="button"
-                onClick={() => onLanguageChange('en')}
-                className={`flex-1 sm:flex-none min-h-[36px] sm:min-h-[38px] landscape:min-h-[30px] px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  onLanguageChange('en');
+                }}
+                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] landscape:min-h-[34px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap ${
                   lang === 'en'
                     ? 'bg-purple-700 text-white shadow-xs'
                     : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
@@ -238,8 +258,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 id="nested-lang-toggle-hi"
                 type="button"
-                onClick={() => onLanguageChange('hi')}
-                className={`flex-1 sm:flex-none min-h-[36px] sm:min-h-[38px] landscape:min-h-[30px] px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  onLanguageChange('hi');
+                }}
+                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] landscape:min-h-[34px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap ${
                   lang === 'hi'
                     ? 'bg-purple-700 text-white shadow-xs'
                     : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
@@ -253,8 +276,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 id="nested-lang-toggle-as"
                 type="button"
-                onClick={() => onLanguageChange('as')}
-                className={`flex-1 sm:flex-none min-h-[36px] sm:min-h-[38px] landscape:min-h-[30px] px-3 py-1 sm:py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  onLanguageChange('as');
+                }}
+                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] landscape:min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap ${
                   lang === 'as'
                     ? 'bg-purple-700 text-white shadow-xs'
                     : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
@@ -276,14 +302,14 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(true)}
-                className="w-full min-h-[40px] py-2 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 flex items-center justify-between shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
+                className="w-full min-h-[44px] py-2 px-3 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 flex items-center justify-between shadow-2xs active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
               >
                 <div className="flex items-center gap-2">
                   <ListOrdered className="w-4 h-4 text-purple-700" />
                   <span>Question Palette</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-purple-800 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                  <span className="text-[11px] font-semibold text-purple-800 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 tabular-nums">
                     {answeredCount}/{totalQuestions} Answered
                   </span>
                   <ChevronRight className="w-4 h-4 text-slate-400" />
@@ -359,11 +385,14 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 id="card-enable-voice-btn"
                 type="button"
-                onClick={() => onToggleInteractionMode('voice')}
-                className="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-2xs transition-colors cursor-pointer self-start sm:self-auto"
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  onToggleInteractionMode('voice');
+                }}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 shadow-2xs transition-colors cursor-pointer touch-manipulation"
                 title="Turn Voice ON to hear questions and options read aloud"
               >
-                <Volume2 className="w-3.5 h-3.5" />
+                <Volume2 className="w-4 h-4" />
                 <span>Turn Voice ON</span>
               </button>
             )}
@@ -548,7 +577,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                     id="confirm-ambiguity-opt1-btn"
                     type="button"
                     onClick={() => onConfirmAmbiguity(ambiguityClarification.options[0])}
-                    className="min-h-[40px] px-4 py-1.5 bg-white border border-amber-400 hover:bg-purple-50 hover:border-purple-500 hover:text-purple-950 text-amber-900 font-bold text-xs rounded-lg shadow-2xs transition-colors cursor-pointer touch-manipulation"
+                    className="min-h-[44px] flex-1 sm:flex-none px-4 py-2 bg-white border border-amber-400 hover:bg-purple-50 hover:border-purple-500 hover:text-purple-950 text-amber-900 font-bold text-xs rounded-xl shadow-2xs transition-colors cursor-pointer touch-manipulation"
                   >
                     Select Option {ambiguityClarification.options[0]}
                   </button>
@@ -556,7 +585,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                     id="confirm-ambiguity-opt2-btn"
                     type="button"
                     onClick={() => onConfirmAmbiguity(ambiguityClarification.options[1])}
-                    className="min-h-[40px] px-4 py-1.5 bg-white border border-amber-400 hover:bg-purple-50 hover:border-purple-500 hover:text-purple-950 text-amber-900 font-bold text-xs rounded-lg shadow-2xs transition-colors cursor-pointer touch-manipulation"
+                    className="min-h-[44px] flex-1 sm:flex-none px-4 py-2 bg-white border border-amber-400 hover:bg-purple-50 hover:border-purple-500 hover:text-purple-950 text-amber-900 font-bold text-xs rounded-xl shadow-2xs transition-colors cursor-pointer touch-manipulation"
                   >
                     Select Option {ambiguityClarification.options[1]}
                   </button>
@@ -591,12 +620,15 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                     ? "আপুনি বিচাৰে নেকি যে মই প্ৰশ্ন আৰু বিকল্পবোৰ পঢ়ি যাওঁ? অনুগ্ৰহ কৰি 'হয়' বা 'নহয়' কওক।"
                     : "Would you like me to continue reading the question and answer options? Please say 'Yes' or 'No'."}
                 </p>
-                <div className="flex items-center gap-3 mt-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 mt-3">
                   <button
                     id="confirm-continue-yes-btn"
                     type="button"
-                    onClick={() => onContinuationConfirm?.(true)}
-                    className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-lg font-bold text-xs shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
+                    onClick={() => {
+                      VoiceService.unlockMobileAudio();
+                      onContinuationConfirm?.(true);
+                    }}
+                    className="min-h-[44px] px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-bold text-xs shadow-2xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                     <span>{lang === 'hi' ? 'हाँ, जारी रखें' : lang === 'as' ? 'হয়, অব্যাহত ৰাখক' : 'Yes, Continue Reading'}</span>
@@ -605,7 +637,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                     id="confirm-continue-no-btn"
                     type="button"
                     onClick={() => onContinuationConfirm?.(false)}
-                    className="px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg font-bold text-xs shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
+                    className="min-h-[44px] px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-xl font-bold text-xs shadow-2xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation"
                   >
                     <Pause className="w-3.5 h-3.5 text-stone-500" />
                     <span>{lang === 'hi' ? 'नहीं, रोकें' : lang === 'as' ? 'নহয়, ৰওক' : 'No, Stop Reading'}</span>
@@ -622,7 +654,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
             id="reading-paused-banner"
             className="mb-6 p-4 bg-stone-50 border border-stone-300 rounded-xl shadow-xs"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start space-x-3">
                 <div className="w-8 h-8 rounded-full bg-stone-200 flex items-center justify-center shrink-0 mt-0.5 text-stone-600">
                   <Pause className="w-4 h-4" />
@@ -636,7 +668,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                       ? 'आप कभी भी उत्तर चुन सकते हैं, या पढ़ना फिर से शुरू कर सकते हैं।'
                       : lang === 'as'
                       ? 'আপুনি যিকোনো সময়তে উত্তৰ বাছি ল’ব পাৰে, বা পুনৰ পঢ়িবলৈ ক’ব পাৰে।'
-                      : 'You can tap an answer below at any time, or click resume to hear the remaining options.'}
+                      : 'You can tap an answer below at any time, or tap resume to hear the remaining options.'}
                   </p>
                 </div>
               </div>
@@ -644,8 +676,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 <button
                   id="resume-reading-btn"
                   type="button"
-                  onClick={() => onResumeReading?.()}
-                  className="px-3.5 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded-lg font-bold text-xs shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
+                  onClick={() => {
+                    VoiceService.unlockMobileAudio();
+                    onResumeReading?.();
+                  }}
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-bold text-xs shadow-2xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{lang === 'hi' ? 'जारी रखें' : lang === 'as' ? 'অব্যাহত ৰাখক' : 'Resume'}</span>
@@ -656,14 +691,14 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
         )}
 
         {/* 3. Answer Options List */}
-        <div className="space-y-2 sm:space-y-2.5 mb-4 sm:mb-6 landscape:space-y-1.5 landscape:mb-3">
-          <div className="flex items-center justify-between text-xs text-slate-500 mb-1 sm:mb-1.5">
+        <div className="space-y-2.5 mb-5 sm:mb-6 landscape:space-y-1.5 landscape:mb-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1 sm:mb-1.5">
             <span className="font-semibold text-slate-700">
               {interactionMode === 'read_only'
-                ? 'Answer Choices (Click or Tap to Select):'
-                : 'Spoken Choices (Speak or Tap to Select):'}
+                ? 'Answer Choices (Tap to Select):'
+                : 'Spoken Choices (Speak or Tap):'}
             </span>
-            <span className="text-[11px] text-slate-400 font-mono">
+            <span className="hidden sm:inline text-[11px] text-slate-400 font-mono">
               {scoringConfigured
                 ? 'Deterministic Map: Option # → Configured Score'
                 : 'Response Capture • Scoring Pending'}
@@ -693,11 +728,15 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    VoiceService.unlockMobileAudio();
                     onSelectOption(opt.option_id, `Option ${optionNumber}`);
                   }
                 }}
-                onClick={() => onSelectOption(opt.option_id, `Option ${optionNumber}`)}
-                className={`group relative p-2.5 sm:p-4 rounded-xl border transition-all cursor-pointer flex items-start space-x-3 select-none min-h-[44px] touch-manipulation landscape:p-2 landscape:min-h-[38px] ${
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  onSelectOption(opt.option_id, `Option ${optionNumber}`);
+                }}
+                className={`group relative p-3 sm:p-4 rounded-xl border transition-all cursor-pointer flex items-start space-x-3 select-none min-h-[56px] active:scale-[0.99] touch-manipulation landscape:p-2.5 landscape:min-h-[44px] ${
                   isConfirmingAdvance
                     ? 'bg-violet-50 border-violet-500 shadow-md ring-2 ring-violet-500/50'
                     : isSelected
@@ -709,7 +748,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               >
                 {/* Option Number Indicator */}
                 <div
-                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center font-bold text-xs sm:text-sm shrink-0 transition-colors ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 transition-colors ${
                     isConfirmingAdvance
                       ? 'bg-violet-600 text-white shadow-xs font-extrabold'
                       : isSelected
@@ -725,23 +764,21 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
 
                 {/* Option Content */}
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs sm:text-sm font-semibold text-slate-900 leading-snug sm:leading-relaxed">
+                  <p className="text-sm sm:text-base font-semibold text-slate-900 leading-snug sm:leading-relaxed">
                     {optionText}
                   </p>
-                  <div className="mt-0.5 sm:mt-1 flex items-center flex-wrap gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500">
-                    <span>
-                      Choice: <strong className="text-slate-800 font-bold">Option {optionNumber}</strong>
-                    </span>
-                    {interactionMode !== 'read_only' && (
-                      <>
-                        <span>•</span>
-                        <span>
-                          Spoken: <strong className="text-slate-800 font-bold">Option {optionNumber}</strong>
-                        </span>
-                      </>
+                  <div className="mt-1 flex items-center flex-wrap gap-1.5 sm:gap-2 text-[11px] text-slate-500">
+                    {interactionMode !== 'read_only' ? (
+                      <span>
+                        Say <strong className="text-slate-800 font-bold">&ldquo;Option {optionNumber}&rdquo;</strong>
+                      </span>
+                    ) : (
+                      <span>
+                        Choice: <strong className="text-slate-800 font-bold">Option {optionNumber}</strong>
+                      </span>
                     )}
                     <span>•</span>
-                    <span className="inline-flex items-center gap-1 font-medium text-purple-800 bg-purple-50/80 px-2 py-0.5 rounded border border-purple-200/60">
+                    <span className="inline-flex items-center gap-1 font-medium text-purple-800 bg-purple-50/80 px-2 py-0.5 rounded border border-purple-200/60 tabular-nums">
                       Score: <strong className="font-mono text-purple-900">{scoringConfigured ? opt.score : 'Pending'}</strong>
                     </span>
                   </div>
@@ -893,47 +930,62 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                   </div>
                 ) : null}
 
+                {isListening && !isSpeaking && VoiceService.getCaptureMode() === 'server_gemini' && (
+                  <button
+                    id="card-send-speech-now-btn"
+                    type="button"
+                    onClick={() => VoiceService.flushServerAudioCapture()}
+                    className="min-h-[44px] text-xs px-3 py-2 rounded-xl font-bold flex items-center gap-1.5 bg-purple-700 hover:bg-purple-800 text-white shadow-2xs transition-colors cursor-pointer touch-manipulation whitespace-nowrap"
+                    title="Send your spoken answer now for immediate recognition"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send Voice</span>
+                  </button>
+                )}
+
                 {onToggleMic && (
                   <button
                     id="card-toggle-mic-btn"
                     type="button"
-                    onClick={onToggleMic}
-                    disabled={isSpeaking}
-                    className={`min-h-[42px] text-xs px-3 py-1.5 rounded-lg font-semibold flex items-center space-x-1.5 transition-colors cursor-pointer touch-manipulation ${
+                    onClick={() => {
+                      VoiceService.unlockMobileAudio();
+                      onToggleMic();
+                    }}
+                    className={`min-h-[44px] text-xs px-3.5 py-2 rounded-xl font-bold flex items-center space-x-1.5 transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
                       isSpeaking
-                        ? 'bg-amber-100 text-amber-900 border border-amber-300 opacity-80 cursor-not-allowed'
+                        ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
                         : confirmingAdvanceOptionId
                         ? 'bg-violet-100 text-violet-900 border border-violet-300'
                         : isListening
-                        ? 'bg-violet-200/80 hover:bg-violet-300 text-violet-950'
-                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-300'
+                        ? 'bg-violet-600 hover:bg-violet-700 text-white shadow-xs'
+                        : 'bg-white hover:bg-slate-100 text-slate-800 border border-slate-300'
                     }`}
                     title={
                       isSpeaking
-                        ? 'Microphone is force-muted during assistant speech playback to prevent feedback'
+                        ? 'Tap to stop reading and speak your answer now'
                         : isListening
-                        ? 'Click to pause mic'
+                        ? 'Tap to pause mic'
                         : 'Tap to speak'
                     }
                   >
                     {isSpeaking ? (
                       <>
-                        <MicOff className="w-3.5 h-3.5 text-amber-700" />
-                        <span>Muted for Playback</span>
+                        <Mic className="w-4 h-4 text-amber-800" />
+                        <span>Speak Now</span>
                       </>
                     ) : confirmingAdvanceOptionId ? (
                       <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-violet-800" />
+                        <CheckCircle2 className="w-4 h-4 text-violet-800" />
                         <span>Saved</span>
                       </>
                     ) : isListening ? (
                       <>
-                        <Mic className="w-3.5 h-3.5 text-violet-800" />
+                        <Mic className="w-4 h-4 text-white" />
                         <span>Listening</span>
                       </>
                     ) : (
                       <>
-                        <MicOff className="w-3.5 h-3.5 text-slate-500" />
+                        <MicOff className="w-4 h-4 text-slate-500" />
                         <span>Tap to Speak</span>
                       </>
                     )}
@@ -953,12 +1005,12 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               ) : isSpeaking ? (
                 <span className="text-amber-800 font-medium italic flex items-center gap-1.5">
                   <Volume2 className="w-3.5 h-3.5 text-amber-600 shrink-0 animate-pulse" />
-                  <span>Reading aloud — microphone force-muted to prevent feedback loop. Listening will begin automatically.</span>
+                  <span>Reading aloud — listening begins automatically when reading ends, or click &quot;Speak Now&quot; to answer immediately.</span>
                 </span>
               ) : micStatus === 'processing' ? (
                 <span className="text-amber-800 font-medium italic flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-spin shrink-0" />
-                  <span>Processing speech: "{liveTranscript || 'Converting spoken response...'}"</span>
+                  <span>{liveTranscript ? `Matching speech: "${liveTranscript}"` : 'Transcribing your spoken answer...'}</span>
                 </span>
               ) : liveTranscript ? (
                 <span className="text-slate-950 font-bold font-mono flex items-center gap-1.5">
@@ -973,8 +1025,8 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               ) : (
                 <span className="text-slate-400 italic">
                   {isListening
-                    ? 'Listening... Speak your answer (e.g. "Option 1", "Option 2") or tap a choice.'
-                    : 'Microphone ready. Click "Tap to Speak" or tap any choice above.'}
+                    ? 'Listening... Say "Option 1"–"Option 4" or "Not at all", "Just a little", "Quite a bit", "Very much".'
+                    : 'Microphone ready. Click "Tap to Speak" or select any choice above.'}
                 </span>
               )}
               {confirmingAdvanceOptionId ? (
@@ -1007,7 +1059,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                   id="card-interrupt-pause-btn"
                   type="button"
                   onClick={onInterruptAndPause}
-                  className="min-h-[42px] px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-semibold rounded-xl flex items-center space-x-1.5 shadow-2xs transition-colors cursor-pointer touch-manipulation"
+                  className="min-h-[44px] px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-semibold rounded-xl flex items-center space-x-1.5 shadow-2xs transition-colors cursor-pointer touch-manipulation whitespace-nowrap"
                   title="Pause spoken reading"
                 >
                   <Pause className="w-3.5 h-3.5 text-amber-700 shrink-0" />
@@ -1021,8 +1073,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 <button
                   id="card-resume-reading-btn"
                   type="button"
-                  onClick={onResumeReading}
-                  className="min-h-[42px] px-3 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold rounded-xl flex items-center space-x-1.5 shadow-2xs transition-colors cursor-pointer touch-manipulation"
+                  onClick={() => {
+                    VoiceService.unlockMobileAudio();
+                    onResumeReading?.();
+                  }}
+                  className="min-h-[44px] px-3 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold rounded-xl flex items-center space-x-1.5 shadow-2xs transition-colors cursor-pointer touch-manipulation whitespace-nowrap"
                   title="Resume reading"
                 >
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -1035,12 +1090,12 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 id="prompt-repeat-btn"
                 type="button"
-                onClick={() =>
-                  onTriggerVoicePrompt
-                    ? onTriggerVoicePrompt('repeat')
-                    : onRepeatQuestion(false)
-                }
-                className="min-h-[42px] px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold rounded-xl flex items-center space-x-1.5 border border-slate-200/90 shadow-2xs transition-colors cursor-pointer touch-manipulation"
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  if (onTriggerVoicePrompt) onTriggerVoicePrompt('repeat');
+                  else onRepeatQuestion(false);
+                }}
+                className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold rounded-xl flex items-center space-x-1.5 border border-slate-200/90 shadow-2xs transition-colors cursor-pointer touch-manipulation whitespace-nowrap"
                 title="Repeat the question and choices"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -1053,8 +1108,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 <button
                   id="prompt-read-options-again-btn"
                   type="button"
-                  onClick={onReadOptionsAgain}
-                  className="min-h-[42px] px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold rounded-xl flex items-center space-x-1.5 border border-slate-200/90 shadow-2xs transition-colors cursor-pointer touch-manipulation"
+                  onClick={() => {
+                    VoiceService.unlockMobileAudio();
+                    onReadOptionsAgain();
+                  }}
+                  className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold rounded-xl flex items-center space-x-1.5 border border-slate-200/90 shadow-2xs transition-colors cursor-pointer touch-manipulation whitespace-nowrap"
                   title="Read choices again without repeating question"
                 >
                   <ListRestart className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -1067,12 +1125,12 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 id="prompt-simplify-btn"
                 type="button"
-                onClick={() =>
-                  onTriggerVoicePrompt
-                    ? onTriggerVoicePrompt('simplify')
-                    : onRepeatQuestion(true)
-                }
-                className={`min-h-[42px] px-3 py-2 text-xs font-semibold rounded-xl flex items-center space-x-1.5 border shadow-2xs transition-colors cursor-pointer touch-manipulation ${
+                onClick={() => {
+                  VoiceService.unlockMobileAudio();
+                  if (onTriggerVoicePrompt) onTriggerVoicePrompt('simplify');
+                  else onRepeatQuestion(true);
+                }}
+                className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl flex items-center space-x-1.5 border shadow-2xs transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
                   isSimplifiedActive
                     ? 'bg-amber-100 border-amber-300 text-amber-950 font-bold'
                     : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200/90'
@@ -1100,13 +1158,13 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 <button
                   id="pace-slow-btn"
                   type="button"
-                  onClick={() =>
-                    onTriggerVoicePrompt
-                      ? onTriggerVoicePrompt('speak_slower')
-                      : onSpeedCommand('slow')
-                  }
-                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation ${
-                    speechSpeed === 'slow'
+                  onClick={() => {
+                    VoiceService.unlockMobileAudio();
+                    if (onTriggerVoicePrompt) onTriggerVoicePrompt('speak_slower');
+                    else onSpeedCommand('slow');
+                  }}
+                  className={`min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                    speechSpeed === 'slow' || speechSpeed === '0.75x'
                       ? 'bg-purple-700 text-white shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -1116,40 +1174,43 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 <button
                   id="pace-normal-btn"
                   type="button"
-                  onClick={() => onSpeedCommand('normal')}
-                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation ${
-                    speechSpeed === 'normal'
+                  onClick={() => {
+                    VoiceService.unlockMobileAudio();
+                    onSpeedCommand('normal');
+                  }}
+                  className={`min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                    speechSpeed === 'normal' || speechSpeed === '1.0x'
                       ? 'bg-purple-700 text-white shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  0.85x Normal
+                  Normal
                 </button>
                 <button
                   id="pace-fast-btn"
                   type="button"
-                  onClick={() =>
-                    onTriggerVoicePrompt
-                      ? onTriggerVoicePrompt('speak_fast')
-                      : onSpeedCommand('fast')
-                  }
-                  className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation ${
-                    speechSpeed === 'fast'
+                  onClick={() => {
+                    VoiceService.unlockMobileAudio();
+                    if (onTriggerVoicePrompt) onTriggerVoicePrompt('speak_fast');
+                    else onSpeedCommand('fast');
+                  }}
+                  className={`min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                    speechSpeed === 'fast' || speechSpeed === '1.25x' || speechSpeed === '1.5x'
                       ? 'bg-purple-700 text-white shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  1.0x Fast
+                  Fast
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* 6. PRIMARY QUESTION NAVIGATION BAR: Fixed sticky footer on mobile, standard inline card footer on desktop */}
+        {/* 6. PRIMARY QUESTION NAVIGATION BAR: Fixed sticky thumb bar on mobile/tablet (< lg), inline footer on desktop */}
         <div
           id="primary-question-nav-bar"
-          className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-3 py-2 sm:py-2.5 sm:px-6 shadow-xl pb-[max(0.6rem,env(safe-area-inset-bottom))] landscape:py-1 landscape:pb-[max(0.2rem,env(safe-area-inset-bottom))] lg:static lg:bg-slate-50/50 lg:border-t lg:border-slate-200 lg:p-4 lg:rounded-xl lg:shadow-none flex items-center justify-between gap-2"
+          className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-2.5 py-2 sm:py-2.5 sm:px-6 shadow-xl pb-[max(0.6rem,env(safe-area-inset-bottom))] landscape:py-1.5 landscape:pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:static lg:bg-slate-50/50 lg:border-t lg:border-slate-200 lg:p-4 lg:rounded-xl lg:shadow-none flex items-center justify-between gap-1.5 sm:gap-2"
         >
           {/* Left: Previous Question */}
           <button
@@ -1157,33 +1218,76 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
             type="button"
             onClick={onPreviousQuestion}
             disabled={!canGoPrevious}
-            className={`min-h-[40px] sm:min-h-[44px] landscape:min-h-[34px] px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center space-x-1.5 transition-all border active:scale-95 ${
+            className={`min-h-[44px] landscape:min-h-[38px] px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1 transition-all border active:scale-95 touch-manipulation whitespace-nowrap shrink-0 ${
               canGoPrevious
                 ? 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300 shadow-xs cursor-pointer hover:border-slate-400'
                 : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
             }`}
             title={canGoPrevious ? 'Go back to the previous question' : 'This is the first question'}
           >
-            <ChevronLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Previous Question</span>
-            <span className="inline sm:hidden">Prev</span>
+            <ChevronLeft className="w-4 h-4 shrink-0" />
+            <span className="hidden md:inline">Previous Question</span>
+            <span className="inline md:hidden">Prev</span>
           </button>
 
-          {/* Center: Status / Overview & Mobile Palette Trigger */}
+          {/* Center-Left: Mobile & Tablet Thumb-Zone Speak / Mic Button (Voice Mode Only) */}
+          {interactionMode !== 'read_only' && onToggleMic && (
+            <button
+              id="mobile-bottom-speak-btn"
+              type="button"
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onToggleMic();
+              }}
+              className={`lg:hidden min-h-[44px] landscape:min-h-[38px] px-3 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap shadow-xs ${
+                isSpeaking
+                  ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                  : isListening
+                  ? 'bg-violet-600 hover:bg-violet-700 text-white ring-2 ring-violet-300'
+                  : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300'
+              }`}
+              title={
+                isSpeaking
+                  ? 'Tap to interrupt reading and speak your answer now'
+                  : isListening
+                  ? 'Listening — tap to pause microphone'
+                  : 'Tap to speak your answer'
+              }
+            >
+              {isSpeaking ? (
+                <>
+                  <Mic className="w-4 h-4 shrink-0" />
+                  <span>Speak Now</span>
+                </>
+              ) : isListening ? (
+                <>
+                  <Mic className="w-4 h-4 shrink-0 animate-pulse" />
+                  <span>Listening</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="w-4 h-4 shrink-0" />
+                  <span>Speak</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {/* Center: Question Counter & Mobile/Tablet Palette Trigger */}
           <button
             type="button"
             onClick={() => setIsPaletteOpen(true)}
-            className="min-h-[40px] sm:min-h-[44px] landscape:min-h-[34px] px-2.5 py-1 sm:py-1.5 rounded-xl border border-slate-200 bg-white/90 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-2xs"
+            className="min-h-[44px] landscape:min-h-[38px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white/90 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-2xs touch-manipulation whitespace-nowrap shrink-0 tabular-nums"
             title="Open Question Palette"
           >
-            <ListOrdered className="w-3.5 h-3.5 text-purple-700" />
+            <ListOrdered className="w-3.5 h-3.5 text-purple-700 shrink-0" />
             <span>
               <strong className="text-slate-900">{questionIndex + 1}</strong>
               <span className="text-slate-400 mx-0.5">/</span>
               <span className="text-slate-500">{totalQuestions}</span>
             </span>
             {isCurrentAnswered && (
-              <span className="w-2 h-2 rounded-full bg-purple-600 inline-block" title="Answer recorded" />
+              <span className="w-2 h-2 rounded-full bg-purple-600 inline-block shrink-0" title="Answer recorded" />
             )}
           </button>
 
@@ -1193,7 +1297,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
             type="button"
             onClick={onNextQuestion}
             disabled={!canGoNext && !isCurrentAnswered && !isLastQuestion}
-            className={`min-h-[40px] sm:min-h-[44px] landscape:min-h-[34px] px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center space-x-1.5 transition-all shadow-xs cursor-pointer active:scale-95 ${
+            className={`min-h-[44px] landscape:min-h-[38px] px-3 sm:px-5 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1 transition-all shadow-xs cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap shrink-0 ${
               isLastQuestion && isCurrentAnswered
                 ? 'bg-violet-700 hover:bg-violet-800 text-white shadow-violet-700/20'
                 : isCurrentAnswered
@@ -1209,14 +1313,12 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
             }
           >
             <span>
-              {isLastQuestion
-                ? 'Complete'
-                : 'Next'}
+              {isLastQuestion ? 'Complete' : 'Next'}
             </span>
             {isLastQuestion ? (
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
             ) : (
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 shrink-0" />
             )}
           </button>
         </div>
@@ -1291,7 +1393,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(false)}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer touch-manipulation"
                 aria-label="Close question palette"
               >
                 <X className="w-5 h-5" />
@@ -1300,7 +1402,7 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
 
             {/* Bottom Sheet Language Selector */}
             {onLanguageChange && (
-              <div className="px-5 py-2.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="px-5 py-2.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <Languages className="w-4 h-4 text-purple-700" />
                   <span>Language:</span>
@@ -1308,8 +1410,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
                   <button
                     type="button"
-                    onClick={() => onLanguageChange('en')}
-                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                    onClick={() => {
+                      VoiceService.unlockMobileAudio();
+                      onLanguageChange('en');
+                    }}
+                    className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
                       lang === 'en' ? 'bg-purple-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
@@ -1317,8 +1422,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onLanguageChange('hi')}
-                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                    onClick={() => {
+                      VoiceService.unlockMobileAudio();
+                      onLanguageChange('hi');
+                    }}
+                    className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
                       lang === 'hi' ? 'bg-purple-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
@@ -1326,8 +1434,11 @@ export const ActiveQuestionCard: React.FC<ActiveQuestionCardProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onLanguageChange('as')}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                    onClick={() => {
+                      VoiceService.unlockMobileAudio();
+                      onLanguageChange('as');
+                    }}
+                    className={`flex-1 sm:flex-none min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
                       lang === 'as' ? 'bg-purple-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >

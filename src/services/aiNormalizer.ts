@@ -20,6 +20,43 @@ import {
 
 export class AiNormalizer {
   /**
+   * Evaluates primary speech transcript plus up to 3 Web Speech alternatives so short spoken
+   * choices misheard as homophones ("two"->"to", "four"->"for") resolve reliably.
+   */
+  public static normalizeResponseWithAlternatives(
+    alternatives: string[],
+    question: ScreeningQuestion,
+    lang: AppLanguage,
+    currentAmbiguityOptions?: [number, number]
+  ): NormalizationResult {
+    const cleanedAlts = alternatives.map((a) => (a || '').trim()).filter(Boolean);
+    if (cleanedAlts.length === 0) {
+      return this.normalizeResponse('', question, lang, currentAmbiguityOptions);
+    }
+
+    let primaryResult: NormalizationResult | null = null;
+    for (let i = 0; i < cleanedAlts.length; i++) {
+      const res = this.normalizeResponse(cleanedAlts[i], question, lang, currentAmbiguityOptions);
+      if (i === 0) primaryResult = res;
+      if (
+        (res.intent === 'option_selected' && res.selected_option !== null && res.confidence !== 'low') ||
+        res.intent === 'repeat_question' ||
+        res.intent === 'read_options_again' ||
+        res.intent === 'repeat_last_option' ||
+        res.intent === 'simplify_question' ||
+        res.intent === 'pause_requested' ||
+        res.intent === 'resume_requested' ||
+        res.intent === 'speed_change' ||
+        res.intent === 'language_change'
+      ) {
+        return res;
+      }
+    }
+
+    return primaryResult || this.normalizeResponse(cleanedAlts[0], question, lang, currentAmbiguityOptions);
+  }
+
+  /**
    * Fast, deterministic local rule & pattern matching.
    * Runs instantly on client, with server-side AI fallback if needed.
    */
@@ -839,32 +876,49 @@ export class AiNormalizer {
       .replace(/\s+(please|thank you|thanks|sir|ma am|maam|now|here)$/i, '')
       .trim();
 
-    // Comprehensive phonetic homophones & speech recognition transcription variants
+    // Comprehensive phonetic homophones, SNAP-IV transliterations & speech recognition variants
     const OPTION_PHONETIC_VARIANTS: Record<number, string[]> = {
       1: [
         '1', 'one', 'won', 'first', '1st', 'van', 'on', 'ek', 'एक', 'पहला', 'पहिला', '১', '১ম', 'প্ৰথম', 'এক', '१',
-        'single', 'option 1', 'option one', 'opt 1', 'opt one', 'number 1', 'number one', 'choice 1', 'choice one',
-        'विकल्प एक', 'नंबर एक', 'एक नंबर', 'বিকল্প এক', 'নম্বৰ এক', 'এক নম্বৰ', 'প্ৰথমটো'
+        'वन', 'फर्स्ट', 'single',
+        'option 1', 'option one', 'option won', 'opt 1', 'opt one', 'number 1', 'number one', 'choice 1', 'choice one',
+        'ऑप्शन 1', 'ऑप्शन १', 'ऑप्शन एक', 'ऑप्शन वन', 'ऑप्शन फर्स्ट',
+        'विकल्प 1', 'विकल्प १', 'विकल्प एक', 'नंबर 1', 'नंबर एक', 'एक नंबर',
+        'বিকল্প 1', 'বিকল্প ১', 'বিকল্প এক', 'নম্বৰ এক', 'এক নম্বৰ', 'প্ৰথমটো',
+        'not at all', 'नॉट एट ऑल', 'नॉट एट आल', 'नट एट ऑल', 'बिल्कुल नहीं', 'बिलकुल नहीं', 'একেবাৰেই নহয়', 'একেবাৰে নহয়'
       ],
       2: [
-        '2', 'two', 'to', 'too', 'second', '2nd', 'tu', 'do', 'dow', 'dho', 'due', 'दो', 'दूसरा', 'दुसरा', '२', '২', '২য়', 'দ্বিতীয়', 'দুই', '२',
-        'option 2', 'option two', 'opt 2', 'opt two', 'number 2', 'number two', 'choice 2', 'choice two',
-        'विकल्प दो', 'नंबर दो', 'दो नंबर', 'বিকল্প দুই', 'নম্বৰ দুই', 'দুই নম্বৰ', 'দ্বিতীয়টো'
+        '2', 'two', 'to', 'too', 'second', '2nd', 'tu', 'do', 'dow', 'dho', 'due', 'दो', 'दूसरा', 'दुसरा', '२', '২', '২য়', 'দ্বিতীয়', 'দুই',
+        'टू', 'सेकंड', 'सैकंड',
+        'option 2', 'option two', 'option to', 'option too', 'opt 2', 'opt two', 'number 2', 'number two', 'choice 2', 'choice two',
+        'ऑप्शन 2', 'ऑप्शन २', 'ऑप्शन दो', 'ऑप्शन टू', 'ऑप्शन सेकंड',
+        'विकल्प 2', 'विकल्प २', 'विकल्प दो', 'नंबर 2', 'नंबर दो', 'दो नंबर',
+        'বিকল্প 2', 'বিকল্প ২', 'বিকল্প দুই', 'নম্বৰ দুই', 'দুই নম্বৰ', 'দ্বিতীয়টো',
+        'just a little', 'just little', 'a little', 'जस्ट ए लिटिल', 'जस्ट अ लिटिल', 'बस थोड़ा सा', 'थोड़ा सा', 'মাত্ৰ অলপমান', 'অলপমান'
       ],
       3: [
-        '3', 'three', 'tree', 'free', 'thee', 'third', '3rd', 'teen', 'tin', 'tri', 'तीन', 'तीसरा', '३', '৩', '৩য়', 'তৃতীয়', 'তিনি', '३',
-        'option 3', 'option three', 'opt 3', 'opt three', 'number 3', 'number three', 'choice 3', 'choice three',
-        'विकल्प तीन', 'नंबर तीन', 'तीन नंबर', 'বিকল্প তিনি', 'নম্বৰ তিনি', 'তিনি নম্বৰ', 'তৃতীয়টো'
+        '3', 'three', 'tree', 'free', 'thee', 'third', '3rd', 'teen', 'tin', 'tri', 'तीन', 'तीसरा', '३', '৩', '৩য়', 'তৃতীয়', 'তিনি',
+        'थ्री', 'थर्ड',
+        'option 3', 'option three', 'option tree', 'option free', 'opt 3', 'opt three', 'number 3', 'number three', 'choice 3', 'choice three',
+        'ऑप्शन 3', 'ऑप्शन ३', 'ऑप्शन तीन', 'ऑप्शन थ्री', 'ऑप्शन थर्ड',
+        'विकल्प 3', 'विकल्प ३', 'विकल्प तीन', 'नंबर 3', 'नंबर तीन', 'तीन नंबर',
+        'বিকল্প 3', 'বিকল্প ৩', 'বিকল্প তিনি', 'নম্বৰ তিনি', 'তিনি নম্বৰ', 'তৃতীয়টো',
+        'quite a bit', 'quite bit', 'quiet a bit', 'क्वाइट ए बिट', 'क्वाइट अ बिट', 'काफी हद तक', 'काफ़ी हद तक', 'যথেষ্ট পৰিমাণে', 'যথেষ্ট'
       ],
       4: [
-        '4', 'four', 'for', 'fore', 'fourth', '4th', 'char', 'chaar', 'ford', 'चार', 'चौथा', '४', '৪', '৪ৰ্থ', 'চতুৰ্থ', 'চাৰি', '४',
-        'option 4', 'option four', 'opt 4', 'opt four', 'number 4', 'number four', 'choice 4', 'choice four',
-        'विकल्प चार', 'नंबर चार', 'चार नंबर', 'বিকল্প চাৰি', 'নম্বৰ চাৰি', 'চাৰি নম্বৰ', 'চতুৰ্থটো'
+        '4', 'four', 'for', 'fore', 'fourth', '4th', 'char', 'chaar', 'ford', 'चार', 'चौथा', '४', '৪', '৪ৰ্থ', 'চতুৰ্থ', 'চাৰি',
+        'फोर', 'फ़ोर', 'फोर्थ',
+        'option 4', 'option four', 'option for', 'option fore', 'opt 4', 'opt four', 'number 4', 'number four', 'choice 4', 'choice four',
+        'ऑप्शन 4', 'ऑप्शन ४', 'ऑप्शन चार', 'ऑप्शन फोर', 'ऑप्शन फोर्थ',
+        'विकल्प 4', 'विकल्प ४', 'विकल्प चार', 'नंबर 4', 'नंबर चार', 'चार नंबर',
+        'বিকল্প 4', 'বিকল্প ৪', 'বিকল্প চাৰি', 'নম্বৰ চাৰি', 'চাৰি নম্বৰ', 'চতুৰ্থটো',
+        'very much', 'वेरी मच', 'वैरी मच', 'बहुत ज़्यादा', 'बहुत ज्यादा', 'অতি বেছি', 'বহুত বেছি'
       ],
       5: [
-        '5', 'five', 'fifth', '5th', 'panch', 'paanch', 'hive', 'fine', 'पाँच', 'पांच', 'पाँचवां', 'पाचवा', 'पांचवा', '५', '৫', '৫ম', 'পঞ্চম', 'পাঁচ', '५',
+        '5', 'five', 'fifth', '5th', 'panch', 'paanch', 'hive', 'fine', 'पाँच', 'पांच', 'पाँचवां', 'पाचवा', 'पांचवा', '५', '৫', '৫ম', 'পঞ্চম', 'পাঁচ',
         'option 5', 'option five', 'opt 5', 'opt five', 'number 5', 'number five', 'choice 5', 'choice five',
-        'विकल्प पांच', 'विकल्प पाँच', 'नंबर पांच', 'पांच नंबर', 'বিকল্প পাঁচ', 'নম্বৰ পাঁচ', 'পাঁচ নম্বৰ', 'পঞ্চমটো'
+        'ऑप्शन 5', 'ऑप्शन ५', 'ऑप्शन पांच', 'ऑप्शन फाइव',
+        'विकल्प 5', 'विकल्प ५', 'विकल्प पांच', 'विकल्प पाँच', 'नंबर पांच', 'पांच नंबर', 'বিকল্প পাঁচ', 'নম্বৰ পাঁচ', 'পাঁচ নম্বৰ', 'পঞ্চমটো'
       ],
     };
 
@@ -883,42 +937,48 @@ export class AiNormalizer {
       }
     }
 
-    // 7.2 Explicit pattern matching (Regex) for prefix variations and numbers
+    // 7.2 Explicit pattern matching (Regex) for prefix variations, homophones, and numbers
+    const wordHomophones: Record<number, string> = {
+      1: '(?:one|won|वन|फर्स्ट)',
+      2: '(?:two|to|too|टू|सेकंड)',
+      3: '(?:three|tree|free|थ्री|थर्ड)',
+      4: '(?:four|for|fore|फोर|फ़ोर|फोर्थ)',
+      5: '(?:five|फाइव)',
+    };
+
     for (let opt = 1; opt <= question.options.length; opt++) {
       const word = this.numToWord(opt);
+      const wordGroup = wordHomophones[opt] || word;
       const ord = this.numToOrdinal(opt);
       const letter = String.fromCharCode(96 + opt); // a, b, c, d, e...
 
       const regionalNumbers: Record<number, string[]> = {
         1: ['एक', 'पहला', '১', '১ম', 'প্ৰথম', 'এক', '१'],
-        2: ['दो', 'दूसरा', '२', '২য়', 'দ্বিতীয়', 'দুই', '२'],
-        3: ['तीन', 'तीसरा', '৩', '৩য়', 'তৃতীয়', 'তিনি', '३'],
-        4: ['चार', 'चौथा', '৪', '৪ৰ্থ', 'চতুৰ্থ', 'চাৰি', '४'],
-        5: ['पाँच', 'पांच', 'पाँचवां', '৫', '৫ম', 'পঞ্চম', 'পাঁচ', '५'],
+        2: ['दो', 'दूसरा', '२', '২', '২য়', 'দ্বিতীয়', 'দুই'],
+        3: ['तीन', 'तीसरा', '३', '৩', '৩য়', 'তৃতীয়', 'তিনি'],
+        4: ['चार', 'चौथा', '४', '৪', '৪ৰ্থ', 'চতুৰ্থ', 'চাৰি'],
+        5: ['पाँच', 'पांच', 'पाँचवां', '५', '৫', '৫ম', 'পঞ্চম', 'পাঁচ'],
       };
       const regWords = regionalNumbers[opt] || [];
 
-      // Flexible matching prioritizing Option 1, Option 2, Option 3..., ordinals, numbers, and regional phrases
+      // Flexible matching prioritizing Option 1..4, ordinals, numbers, Devanagari "ऑप्शन", and regional phrases
       const patterns = [
         `^option\\s*${opt}$`,
-        `^option\\s*${word}$`,
+        `^option\\s*${wordGroup}$`,
         `^choice\\s*${opt}$`,
-        `^choice\\s*${word}$`,
+        `^choice\\s*${wordGroup}$`,
         `^number\\s*${opt}$`,
-        `^number\\s*${word}$`,
+        `^number\\s*${wordGroup}$`,
         `^opt\\s*${opt}$`,
-        `^opt\\s*${word}$`,
-        `^विकल्प\\s*${opt}$`,
-        `^बিকল্প\\s*${opt}$`,
-        `\\b(option|choice|number|selection|opt|विकल्प|বিকল্প|नंबर|নম্বৰ)\\s*${opt}\\b`,
-        `\\b(option|choice|number|selection|opt|विकल्प|বিকল্প|नंबर|নম্বৰ)\\s*${word}\\b`,
-        ...regWords.map((rw) => `\\b(विकल्प|বিকল্প|नंबर|নম্বৰ)?\\s*${rw}\\b`),
-        `\\b(विकल्प|বিকল্প)\\s*${opt}\\b`,
-        `\\b(विकल्प|বিকল্প)\\s*${letter}\\b`,
+        `^opt\\s*${wordGroup}$`,
+        `(?:option|choice|number|selection|opt|ऑप्शन|विकल्प|বিকল্প|नंबर|নম্বৰ)\\s*${opt}(?:\\b|$)`,
+        `(?:option|choice|number|selection|opt|ऑप्शन|विकल्प|বিকল্প|नंबर|নম্বৰ)\\s*${wordGroup}(?:\\b|$)`,
+        ...regWords.map((rw) => `(?:ऑप्शन|विकल्प|বিকল্প|नंबर|নম্বৰ)\\s*${rw}`),
+        `(?:विकल्प|বিকল্প|ऑप्शन)\\s*${letter}(?:\\b|$)`,
         `\\b(choice|option|letter|selection)\\s*${letter}\\b`,
         `\\b${ord}\\b`,
-        `\\b(i'd say|i say|i think|it's|it is|pick|choose|select|mark|write|go with)\\s*(choice|option|number)?\\s*${opt}\\b`,
-        `\\b(i'd say|i say|i think|it's|it is|pick|choose|select|mark|write|go with)\\s*(choice|option|number)?\\s*${word}\\b`,
+        `\\b(i'd say|i say|i think|it's|it is|pick|choose|select|mark|write|go with|answer is|my answer is)\\s*(choice|option|number)?\\s*${opt}\\b`,
+        `\\b(i'd say|i say|i think|it's|it is|pick|choose|select|mark|write|go with|answer is|my answer is)\\s*(choice|option|number)?\\s*${wordGroup}\\b`,
         `\\b(i'd say|i say|i think|it's|it is|pick|choose|select|mark|write|go with)\\s*(choice|option|letter)?\\s*${letter}\\b`,
         `the ${ord} one`,
         `the ${word} one`,
@@ -947,7 +1007,7 @@ export class AiNormalizer {
       }
     }
 
-    // 7a-2. Direct Option Text & Short Label Matching (e.g. "Mild", "Moderate", "Absent", "Very low")
+    // 7a-2. Direct Option Text & Short Label Matching (e.g. "Not at all", "Just a little", "Quite a bit", "Very much")
     for (const opt of question.options) {
       const candidates = [
         opt.spoken_option,
@@ -964,8 +1024,13 @@ export class AiNormalizer {
           .trim();
         if (!candClean) continue;
 
-        // Exact match against full transcript or stripped phrase
-        if (clean === candClean || conversationalClean === candClean) {
+        // Exact match OR full spoken sentence containing the full option phrase (e.g. "I think quite a bit")
+        if (
+          clean === candClean ||
+          conversationalClean === candClean ||
+          (candClean.length >= 4 && clean.includes(candClean)) ||
+          (candClean.length >= 4 && conversationalClean.includes(candClean))
+        ) {
           return {
             intent: 'option_selected',
             selected_option: opt.option_id,
@@ -994,7 +1059,7 @@ export class AiNormalizer {
           };
         }
 
-        // Fuzzy similarity / typo tolerance for mobile speech recognition errors
+        // Fuzzy similarity / typo tolerance for speech recognition errors
         const primaryWord = words[0] || candClean;
         const testTarget = conversationalClean || clean;
         if (testTarget.length >= 4 && primaryWord.length >= 4) {
@@ -1014,14 +1079,24 @@ export class AiNormalizer {
       }
     }
 
-    // 7b. Natural Clinical Frequency Phrases (Standard PHQ-9 & GAD-7 choice texts in English, Hindi, Assamese)
+    // 7b. SNAP-IV & Clinical Rating Phrases (English, Hindi, Assamese, and Devanagari-transliterated English)
     if (question.options.length >= 4) {
+      // Option 1 (SNAP-IV: Not at all = 0)
       if (
         clean.includes('not at all') ||
+        clean.includes('not all') ||
+        clean.includes('none at all') ||
         clean.includes('never') ||
         clean.includes('not really') ||
         clean.includes('no days') ||
         clean.includes('zero days') ||
+        clean === 'zero' ||
+        clean === 'none' ||
+        clean.includes('नॉट एट ऑल') ||
+        clean.includes('नॉट एट आल') ||
+        clean.includes('नट एट ऑल') ||
+        clean.includes('नाट एट ऑल') ||
+        clean.includes('একেবাৰেই নহয়') ||
         clean.includes('একেবাৰে নহয়') ||
         clean.includes('একেবাৰেই নাই') ||
         clean.includes('একো নাই হোৱা') ||
@@ -1043,13 +1118,28 @@ export class AiNormalizer {
         };
       }
 
+      // Option 2 (SNAP-IV: Just a little = 1)
       if (
+        clean.includes('just a little') ||
+        clean.includes('just little') ||
+        clean.includes('a little bit') ||
+        clean.includes('a little') ||
+        clean.includes('little bit') ||
+        clean === 'little' ||
+        clean.includes('slightly') ||
         clean.includes('several days') ||
         clean.includes('some days') ||
         clean.includes('a few days') ||
         clean.includes('sometimes') ||
         clean.includes('occasionally') ||
-        clean.includes('a little bit') ||
+        clean.includes('जस्ट ए लिटिल') ||
+        clean.includes('जस्ट अ लिटिल') ||
+        clean.includes('जस्ट लिटिल') ||
+        clean.includes('बस थोड़ा सा') ||
+        clean.includes('थोड़ा सा') ||
+        clean.includes('थोड़ा बहुत') ||
+        clean.includes('মাত্ৰ অলপমান') ||
+        clean.includes('অলপমান') ||
         clean.includes('কেইটামান দিন') ||
         clean.includes('মাজে মাজে') ||
         clean.includes('মাজে সময়ে') ||
@@ -1057,8 +1147,7 @@ export class AiNormalizer {
         clean.includes('কিছু দিন') ||
         clean.includes('कुछ दिन') ||
         clean.includes('कभी कभार') ||
-        clean.includes('कभी-कभार') ||
-        clean.includes('थोड़ा बहुत')
+        clean.includes('कभी-कभार')
       ) {
         return {
           intent: 'option_selected',
@@ -1070,13 +1159,28 @@ export class AiNormalizer {
         };
       }
 
+      // Option 3 (SNAP-IV: Quite a bit = 2)
       if (
+        clean.includes('quite a bit') ||
+        clean.includes('quite bit') ||
+        clean.includes('quiet a bit') ||
+        clean.includes('white a bit') ||
+        clean.includes('quite a lot') ||
+        clean.includes('pretty much') ||
+        clean.includes('fairly often') ||
         clean.includes('more than half') ||
         clean.includes('half the days') ||
         clean.includes('frequently') ||
         clean.includes('often') ||
         clean.includes('most days') ||
         clean.includes('a lot') ||
+        clean.includes('क्वाइट ए बिट') ||
+        clean.includes('क्वाइट अ बिट') ||
+        clean.includes('क्वाइट बिट') ||
+        clean.includes('काफी हद तक') ||
+        clean.includes('काफ़ी हद तक') ||
+        clean.includes('যথেষ্ট পৰিমাণে') ||
+        clean.includes('যথেষ্ট') ||
         clean.includes('অর্ধেকতকৈ বেছি দিন') ||
         clean.includes('আধাতকৈ বেছি') ||
         clean.includes('সপ্তাহৰ আধাতকৈ বেছি') ||
@@ -1096,7 +1200,12 @@ export class AiNormalizer {
         };
       }
 
+      // Option 4 (SNAP-IV: Very much = 3)
       if (
+        clean.includes('very much') ||
+        clean.includes('very much so') ||
+        clean.includes('so much') ||
+        clean.includes('extremely') ||
         clean.includes('nearly every day') ||
         clean.includes('almost every day') ||
         clean.includes('every single day') ||
@@ -1105,6 +1214,14 @@ export class AiNormalizer {
         clean.includes('all the time') ||
         clean.includes('always') ||
         clean.includes('constantly') ||
+        clean.includes('वेरी मच') ||
+        clean.includes('वैरी मच') ||
+        clean.includes('भेरी मच') ||
+        clean.includes('बहुत ज़्यादा') ||
+        clean.includes('बहुत ज्यादा') ||
+        clean.includes('बहुत अधिक') ||
+        clean.includes('অতি বেছি') ||
+        clean.includes('বহুত বেছি') ||
         clean.includes('প্ৰায় প্ৰতিদিনে') ||
         clean.includes('প্ৰায় সদায়') ||
         clean.includes('সদায় এনেকুৱা') ||

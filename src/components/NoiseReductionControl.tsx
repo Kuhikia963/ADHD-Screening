@@ -367,7 +367,7 @@ export const NoiseReductionControl: React.FC<NoiseReductionControlProps> = ({
                         : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                     }`}
                   >
-                    <span className="font-semibold text-xs block">Quiet Room</span>
+                    <span className="font-semibold text-xs block">Quiet Room (Default)</span>
                     <span className="text-[11px] text-stone-500">Gentle gate, high dynamic range</span>
                   </button>
 
@@ -380,7 +380,7 @@ export const NoiseReductionControl: React.FC<NoiseReductionControlProps> = ({
                         : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                     }`}
                   >
-                    <span className="font-semibold text-xs block">Balanced (Recommended)</span>
+                    <span className="font-semibold text-xs block">Balanced</span>
                     <span className="text-[11px] text-stone-500">Filters HVAC, fans & echo</span>
                   </button>
 

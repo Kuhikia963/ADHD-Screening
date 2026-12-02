@@ -144,12 +144,29 @@ export class VoiceService {
   private static stateCallbacks: Set<(listening: boolean) => void> = new Set();
   private static audioMeterAnimFrame: number | null = null;
   private static currentLang: AppLanguage = 'hi';
-  private static lastResultCb: ((transcript: string, isFinal: boolean) => void) | null = null;
+  private static lastResultCb: ((transcript: string, isFinal: boolean, alternatives?: string[]) => void) | null = null;
   private static lastErrorCb: ((error: string) => void) | null = null;
+  private static lastStatusCb: ((status: 'listening' | 'transcribing' | 'ready') => void) | null = null;
   private static isAudioUnlocked = false;
   private static isVisibilityHandlerBound = false;
   private static isTemporarilyInterruptedByBackground = false;
   private static isTtsSpeaking = false;
+
+  // Dual-engine capture state: Browser Web Speech (primary) + Server-Side Gemini Transcribe VAD (automatic fallback)
+  private static captureMode: 'web_speech' | 'server_gemini' = 'web_speech';
+  private static useServerTranscriptionFallback = false;
+  private static hasEverReceivedWebSpeechResult = false;
+  private static webSpeechStartWatchdog: any = null;
+  private static webSpeechSpeechWatchdog: any = null;
+  private static webSpeechIframeWatchdog: any = null;
+  private static fallbackStream: MediaStream | null = null;
+  private static fallbackSourceNode: MediaStreamAudioSourceNode | null = null;
+  private static fallbackProcessor: ScriptProcessorNode | null = null;
+  private static fallbackZeroGain: GainNode | null = null;
+  private static fallbackAbortController: AbortController | null = null;
+  private static isFallbackListeningActive = false;
+  private static isFallbackTranscribing = false;
+  private static flushPendingSpeechFn: (() => boolean) | null = null;
 
   /**
    * Dedicated single studio voice name for AI TTS per language (from shared voiceProfiles registry):
@@ -634,6 +651,7 @@ export class VoiceService {
       } catch (err) {
         console.warn('[VoiceService] Audio initialization exception:', err);
         options.onError?.();
+        VoiceService.unmuteMicrophoneAfterTts();
         resolve(false);
       }
     });
@@ -1419,6 +1437,7 @@ export class VoiceService {
    * Releases microphone hardware tracks and Web Audio analyser resources when leaving Voice Mode or pages
    */
   public static releaseMicrophoneResources(): void {
+    this.stopServerAudioFallback(true);
     if (this.audioMeterAnimFrame) {
       cancelAnimationFrame(this.audioMeterAnimFrame);
       this.audioMeterAnimFrame = null;
@@ -1786,10 +1805,11 @@ export class VoiceService {
 
   /**
    * Explicitly force-mutes the microphone during the entire duration of the AI assistant's TTS playback,
-   * preventing potential feedback loops and speaker-microphone collisions on mobile devices and tablet speakers.
+   * preventing potential feedback loops and speaker-microphone collisions on mobile devices and desktop speakers.
    */
   public static forceMuteMicrophoneForTts(): void {
     this.isTtsSpeaking = true;
+    this.clearWebSpeechWatchdogs();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -1807,6 +1827,10 @@ export class VoiceService {
         // ignore
       }
     }
+    // On mobile & tablet (iOS Safari / Android Chrome), keeping an active getUserMedia mic stream
+    // open while playing HTML5 Audio forces the device into muffled earpiece/call-volume mode.
+    // Release the mic stream during TTS on mobile so question reading plays at full loudspeaker clarity.
+    this.stopServerAudioFallback(this.isMobileDevice());
     this.notifyListeningState(false);
   }
 
@@ -1816,10 +1840,15 @@ export class VoiceService {
   public static unmuteMicrophoneAfterTts(): void {
     this.isTtsSpeaking = false;
     if (this.shouldKeepListening && this.lastResultCb && this.lastErrorCb) {
-      const delay = this.isMobileDevice() ? 150 : 60;
+      const delay = this.isMobileDevice() ? 220 : 60;
       setTimeout(() => {
         if (!this.isTtsSpeaking && this.shouldKeepListening && this.lastResultCb && this.lastErrorCb) {
-          this.startListening(this.currentLang, this.lastResultCb, this.lastErrorCb);
+          this.startListening(
+            this.currentLang,
+            this.lastResultCb,
+            this.lastErrorCb,
+            this.lastStatusCb || undefined
+          );
         }
       }, delay);
     }
@@ -2138,11 +2167,477 @@ export class VoiceService {
   }
 
   /**
-   * Check if speech recognition is available in current environment
+   * Check if browser-native Web Speech API is available in current environment
    */
   public static isSpeechRecognitionSupported(): boolean {
     if (typeof window === 'undefined') return false;
     return !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  }
+
+  /**
+   * Check if EITHER Web Speech API OR microphone capture (for server-side Gemini transcription) is supported
+   */
+  public static isVoiceInputSupported(): boolean {
+    if (typeof window === 'undefined') return false;
+    const hasGetUserMedia =
+      typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+    return this.isSpeechRecognitionSupported() || hasGetUserMedia;
+  }
+
+  public static getCaptureMode(): 'web_speech' | 'server_gemini' {
+    return this.captureMode;
+  }
+
+  private static isRunningInIframe(): boolean {
+    try {
+      return typeof window !== 'undefined' && window.self !== window.top;
+    } catch {
+      return true;
+    }
+  }
+
+  private static clearWebSpeechWatchdogs(): void {
+    if (this.webSpeechStartWatchdog) {
+      clearTimeout(this.webSpeechStartWatchdog);
+      this.webSpeechStartWatchdog = null;
+    }
+    if (this.webSpeechSpeechWatchdog) {
+      clearTimeout(this.webSpeechSpeechWatchdog);
+      this.webSpeechSpeechWatchdog = null;
+    }
+    if (this.webSpeechIframeWatchdog) {
+      clearTimeout(this.webSpeechIframeWatchdog);
+      this.webSpeechIframeWatchdog = null;
+    }
+  }
+
+  /**
+   * Encodes captured Float32 PCM chunks into a compact 16kHz 16-bit mono WAV base64 string
+   * for zero-clipping server-side Gemini transcription (gemini-3.5-transcribe).
+   */
+  private static encodeFloat32ChunksToWavBase64(
+    chunks: Float32Array[],
+    inputSampleRate: number
+  ): string {
+    let totalLength = 0;
+    for (const c of chunks) totalLength += c.length;
+    if (totalLength === 0) return '';
+
+    const merged = new Float32Array(totalLength);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+
+    const targetRate = 16000;
+    const ratio = inputSampleRate / targetRate;
+    const outLength = Math.max(1, Math.floor(merged.length / ratio));
+    const pcm16 = new Int16Array(outLength);
+
+    for (let i = 0; i < outLength; i++) {
+      const srcIdx = i * ratio;
+      const idx0 = Math.floor(srcIdx);
+      const idx1 = Math.min(idx0 + 1, merged.length - 1);
+      const frac = srcIdx - idx0;
+      const sample = merged[idx0] * (1 - frac) + merged[idx1] * frac;
+      const clamped = Math.max(-1, Math.min(1, sample));
+      pcm16[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+    }
+
+    const dataByteLength = pcm16.length * 2;
+    const buffer = new ArrayBuffer(44 + dataByteLength);
+    const view = new DataView(buffer);
+
+    const writeStr = (pos: number, str: string) => {
+      for (let i = 0; i < str.length; i++) {
+        view.setUint8(pos + i, str.charCodeAt(i));
+      }
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataByteLength, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataByteLength, true);
+
+    let byteOffset = 44;
+    for (let i = 0; i < pcm16.length; i++) {
+      view.setInt16(byteOffset, pcm16[i], true);
+      byteOffset += 2;
+    }
+
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+      binary += String.fromCharCode(...sub);
+    }
+    return btoa(binary);
+  }
+
+  /**
+   * Stops and cleans up the server-side VAD audio capture pipeline
+   */
+  private static stopServerAudioFallback(releaseStream = true): void {
+    this.isFallbackListeningActive = false;
+    this.isFallbackTranscribing = false;
+    this.flushPendingSpeechFn = null;
+
+    if (this.fallbackAbortController) {
+      try {
+        this.fallbackAbortController.abort();
+      } catch {}
+      this.fallbackAbortController = null;
+    }
+
+    if (this.fallbackProcessor) {
+      try {
+        this.fallbackProcessor.onaudioprocess = null;
+        this.fallbackProcessor.disconnect();
+      } catch {}
+      this.fallbackProcessor = null;
+    }
+    if (this.fallbackSourceNode) {
+      try {
+        this.fallbackSourceNode.disconnect();
+      } catch {}
+      this.fallbackSourceNode = null;
+    }
+    if (this.fallbackZeroGain) {
+      try {
+        this.fallbackZeroGain.disconnect();
+      } catch {}
+      this.fallbackZeroGain = null;
+    }
+
+    if (releaseStream && this.fallbackStream) {
+      try {
+        this.fallbackStream.getTracks().forEach((track) => track.stop());
+      } catch {}
+      this.fallbackStream = null;
+    }
+    this.notifyAudioLevel(0);
+  }
+
+  /**
+   * Engine B: Automatic Server-Side Gemini Transcription Fallback (gemini-3.5-transcribe)
+   * Uses a Web Audio 500ms pre-roll PCM ring buffer + Voice Activity Detection (VAD)
+   * so short spoken choices ("Option 2", "Not at all", "Quite a bit") are captured cleanly
+   * without clipped first syllables on desktop Chrome/Edge and inside preview iframes.
+   */
+  private static async startServerAudioFallback(
+    sessionId: number,
+    lang: AppLanguage,
+    onResult: (transcript: string, isFinal: boolean, alternatives?: string[]) => void,
+    onError: (error: string) => void,
+    onStatusChange?: (status: 'listening' | 'transcribing' | 'ready') => void
+  ): Promise<void> {
+    if (sessionId !== this.recognitionSessionId || !this.shouldKeepListening || this.isTtsSpeaking) {
+      return;
+    }
+
+    // Ensure Web Speech API is completely closed so there is zero desktop microphone contention
+    this.clearWebSpeechWatchdogs();
+    if (this.recognition) {
+      const rec = this.recognition;
+      this.recognition = null;
+      try {
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.abort();
+      } catch {}
+    }
+
+    // Release any old analyser stream that might hold the mic
+    if (this.micStream && this.micStream !== this.fallbackStream) {
+      try {
+        this.micStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+      this.micStream = null;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      this.shouldKeepListening = false;
+      this.notifyListeningState(false);
+      onStatusChange?.('ready');
+      onError('Microphone capture is not supported in this browser. Please tap your answer choices directly.');
+      return;
+    }
+
+    this.captureMode = 'server_gemini';
+    this.useServerTranscriptionFallback = true;
+
+    try {
+      // Reuse existing live stream if tracks are still active
+      let stream = this.fallbackStream;
+      const hasLiveTrack =
+        stream && stream.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled);
+      if (!hasLiveTrack) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+        this.fallbackStream = stream;
+      }
+
+      if (sessionId !== this.recognitionSessionId || !this.shouldKeepListening || this.isTtsSpeaking) {
+        return;
+      }
+
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) {
+        throw new Error('Web Audio API unavailable in this browser.');
+      }
+      if (!this.audioContext || this.audioContext.state === 'closed') {
+        this.audioContext = new AudioCtx();
+      }
+      if (this.audioContext.state === 'suspended') {
+        await this.audioContext.resume().catch(() => {});
+      }
+
+      // Clean up any previous fallback audio nodes without stopping the live stream
+      this.stopServerAudioFallback(false);
+
+      const ctx = this.audioContext;
+      const source = ctx.createMediaStreamSource(stream!);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const zeroGain = ctx.createGain();
+      zeroGain.gain.value = 0;
+
+      this.fallbackSourceNode = source;
+      this.fallbackProcessor = processor;
+      this.fallbackZeroGain = zeroGain;
+      this.isFallbackListeningActive = true;
+      this.isFallbackTranscribing = false;
+
+      const sampleRate = ctx.sampleRate || 48000;
+      const frameDurationMs = (4096 / sampleRate) * 1000;
+      const maxPreRollFrames = Math.max(4, Math.ceil(500 / frameDurationMs));
+
+      const preRoll: Float32Array[] = [];
+      let speechChunks: Float32Array[] = [];
+      let isCapturingSpeech = false;
+      let speechDurationMs = 0;
+      let silenceDurationMs = 0;
+      let consecutiveVoiceFrames = 0;
+      let ambientFloorRms = 0.006;
+      let calibrationFrames = 0;
+
+      const sendCapturedUtterance = async (capturedChunks: Float32Array[]) => {
+        if (
+          sessionId !== this.recognitionSessionId ||
+          !this.shouldKeepListening ||
+          this.isTtsSpeaking
+        ) {
+          return;
+        }
+
+        const wavBase64 = this.encodeFloat32ChunksToWavBase64(capturedChunks, sampleRate);
+        if (!wavBase64) return;
+
+        this.isFallbackTranscribing = true;
+        onStatusChange?.('transcribing');
+
+        const controller = new AbortController();
+        this.fallbackAbortController = controller;
+
+        try {
+          const response = await fetch('/api/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64: wavBase64,
+              mimeType: 'audio/wav',
+              lang,
+            }),
+            signal: controller.signal,
+          });
+
+          if (sessionId !== this.recognitionSessionId || !this.shouldKeepListening || this.isTtsSpeaking) {
+            return;
+          }
+
+          if (response.ok) {
+            const data = await response.json();
+            const transcript = (data?.transcript || '').trim();
+            if (transcript) {
+              this.accumulatedTranscript = transcript;
+              onResult(transcript, true, [transcript]);
+            }
+          }
+        } catch (err: any) {
+          if (err?.name !== 'AbortError') {
+            console.warn('[VoiceService] Server transcription request error:', err);
+          }
+        } finally {
+          if (this.fallbackAbortController === controller) {
+            this.fallbackAbortController = null;
+          }
+          this.isFallbackTranscribing = false;
+          if (
+            sessionId === this.recognitionSessionId &&
+            this.shouldKeepListening &&
+            !this.isTtsSpeaking
+          ) {
+            onStatusChange?.('listening');
+          }
+        }
+      };
+
+      processor.onaudioprocess = (event: AudioProcessingEvent) => {
+        if (
+          sessionId !== this.recognitionSessionId ||
+          !this.isFallbackListeningActive ||
+          this.isTtsSpeaking
+        ) {
+          return;
+        }
+
+        const input = event.inputBuffer.getChannelData(0);
+        const frameCopy = new Float32Array(input.length);
+        frameCopy.set(input);
+
+        // Compute RMS energy
+        let sumSq = 0;
+        for (let i = 0; i < frameCopy.length; i++) {
+          sumSq += frameCopy[i] * frameCopy[i];
+        }
+        const rms = Math.sqrt(sumSq / frameCopy.length);
+
+        // Emit normalized VU meter level (0 - 100) for real-time visual confirmation
+        const visualLevel = Math.min(100, Math.round(rms * 650));
+        this.notifyAudioLevel(visualLevel);
+
+        // Skip capturing while previous clip is transcribing
+        if (this.isFallbackTranscribing) {
+          return;
+        }
+
+        // Brief adaptive ambient noise floor tracking while idle
+        if (!isCapturingSpeech) {
+          if (calibrationFrames < 6) {
+            ambientFloorRms = calibrationFrames === 0 ? rms : ambientFloorRms * 0.7 + rms * 0.3;
+            calibrationFrames++;
+          } else if (rms < ambientFloorRms * 1.6) {
+            ambientFloorRms = ambientFloorRms * 0.96 + rms * 0.04;
+          }
+        }
+
+        const sensitivity = VoiceIsolationProcessor.getConfig().sensitivity;
+        const minOnset = sensitivity === 'gentle' ? 0.009 : sensitivity === 'clinical_strict' ? 0.022 : 0.015;
+        const floorMult = sensitivity === 'gentle' ? 2.1 : sensitivity === 'clinical_strict' ? 3.2 : 2.6;
+        const floorPad = sensitivity === 'gentle' ? 0.005 : sensitivity === 'clinical_strict' ? 0.012 : 0.008;
+        const onsetThreshold = Math.min(0.055, Math.max(minOnset, ambientFloorRms * floorMult + floorPad));
+        const holdThreshold = onsetThreshold * 0.72;
+
+        if (!isCapturingSpeech) {
+          preRoll.push(frameCopy);
+          if (preRoll.length > maxPreRollFrames) {
+            preRoll.shift();
+          }
+
+          if (rms >= onsetThreshold) {
+            consecutiveVoiceFrames++;
+            if (consecutiveVoiceFrames >= 2 || rms >= onsetThreshold * 1.55) {
+              isCapturingSpeech = true;
+              speechChunks = [...preRoll];
+              speechDurationMs = frameDurationMs;
+              silenceDurationMs = 0;
+              consecutiveVoiceFrames = 0;
+            }
+          } else {
+            consecutiveVoiceFrames = 0;
+          }
+        } else {
+          speechChunks.push(frameCopy);
+          speechDurationMs += frameDurationMs;
+
+          if (rms >= holdThreshold) {
+            silenceDurationMs = 0;
+          } else {
+            silenceDurationMs += frameDurationMs;
+          }
+
+          const reachedPostSpeechSilence = silenceDurationMs >= 780 && speechDurationMs >= 200;
+          const reachedMaxUtterance = speechDurationMs >= 6000;
+
+          if (reachedPostSpeechSilence || reachedMaxUtterance) {
+            const toSend = speechChunks;
+            isCapturingSpeech = false;
+            speechChunks = [];
+            speechDurationMs = 0;
+            silenceDurationMs = 0;
+            preRoll.length = 0;
+            sendCapturedUtterance(toSend);
+          }
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(zeroGain);
+      zeroGain.connect(ctx.destination);
+
+      // Allow mobile/tablet tap-to-send to immediately flush any buffered speech without waiting for VAD silence
+      this.flushPendingSpeechFn = () => {
+        if (
+          sessionId !== this.recognitionSessionId ||
+          !this.isFallbackListeningActive ||
+          this.isFallbackTranscribing ||
+          this.isTtsSpeaking
+        ) {
+          return false;
+        }
+        const chunksToSend = speechChunks.length > 0 ? [...speechChunks] : [...preRoll];
+        if (chunksToSend.length === 0) return false;
+        isCapturingSpeech = false;
+        speechChunks = [];
+        speechDurationMs = 0;
+        silenceDurationMs = 0;
+        preRoll.length = 0;
+        sendCapturedUtterance(chunksToSend);
+        return true;
+      };
+
+      this.isMicPermissionDenied = false;
+      this.notifyListeningState(true);
+      onStatusChange?.('listening');
+    } catch (err: any) {
+      console.warn('[VoiceService] Server audio fallback microphone error:', err);
+      this.isFallbackListeningActive = false;
+      this.shouldKeepListening = false;
+      this.notifyListeningState(false);
+      onStatusChange?.('ready');
+
+      let errorMsg = 'Microphone could not be started. Please check browser microphone permissions or tap your answer choices directly.';
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        this.isMicPermissionDenied = true;
+        errorMsg = 'Microphone access is blocked. Please click the lock/microphone icon in your browser address bar, set Microphone to "Allow", and click Retry.';
+      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+        errorMsg = 'No microphone was detected on your computer. Please connect a microphone or tap answer choices directly.';
+      } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
+        errorMsg = 'Microphone is currently in use by another app. Close other audio apps and click Retry.';
+      }
+      onError(errorMsg);
+    }
   }
 
   /**
@@ -2156,18 +2651,21 @@ export class VoiceService {
       this.stopCurrentAudioPlayback();
     }
     if (this.shouldKeepListening && !this.isTtsSpeaking && this.lastResultCb && this.lastErrorCb) {
-      this.startListening(lang, this.lastResultCb, this.lastErrorCb);
+      this.startListening(lang, this.lastResultCb, this.lastErrorCb, this.lastStatusCb || undefined);
     }
   }
 
   /**
-   * Speech recognition initialization with generation guards, capped backoff auto-reconnection,
-   * and full compatibility across Xiaomi, Redmi, POCO, OPPO, Vivo, Realme, Samsung, and iOS Safari.
+   * Dual-engine speech recognition initialization:
+   * - Primary: Browser Web Speech API (instant live interim transcripts, maxAlternatives=3, zero desktop mic contention)
+   * - Automatic Fallback: Server-side Gemini audio transcription (gemini-3.5-transcribe) with VAD PCM capture
+   *   whenever Web Speech fails, stalls silently in an iframe, or is unsupported.
    */
   public static startListening(
     lang: AppLanguage,
-    onResult: (transcript: string, isFinal: boolean) => void,
-    onError: (error: string) => void
+    onResult: (transcript: string, isFinal: boolean, alternatives?: string[]) => void,
+    onError: (error: string) => void,
+    onStatusChange?: (status: 'listening' | 'transcribing' | 'ready') => void
   ): boolean {
     if (typeof window === 'undefined') return false;
 
@@ -2177,43 +2675,25 @@ export class VoiceService {
       return false;
     }
 
-    // Explicitly force-mute: do not start speech recognition while assistant TTS is actively speaking
-    if (this.isTtsSpeaking) {
-      return false;
-    }
-
     this.initMobileInterruptionHandlers();
+    if (!this.isAudioUnlocked) {
+      this.unlockMobileAudio();
+    }
     this.currentLang = lang;
     this.lastResultCb = onResult;
     this.lastErrorCb = onError;
+    this.lastStatusCb = onStatusChange || null;
     this.shouldKeepListening = true;
     this.isMicPermissionDenied = false;
 
-    // On mobile devices (iOS Safari, Android Chrome, OEM browsers), NEVER run getUserMedia concurrently with SpeechRecognition!
-    if (!this.isMobileDevice()) {
-      if (!this.micStream && navigator.mediaDevices?.getUserMedia) {
-        this.requestMicrophoneAccess().catch(() => {});
-      }
+    // If assistant TTS is still finishing, keep listening intent registered so unmuteMicrophoneAfterTts()
+    // automatically starts capture the millisecond playback finishes (prevents TTS-to-mic deadlock).
+    if (this.isTtsSpeaking) {
+      return true;
     }
 
-    const SpeechRecognition =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      this.shouldKeepListening = false;
-      this.notifyListeningState(false);
-      let unsupportedMsg = 'Voice recognition is not supported in this browser. Please use Google Chrome or Safari, or tap the choice cards directly.';
-      if (this.isIOS()) {
-        unsupportedMsg = 'Voice recognition requires Safari or Chrome on iOS. You can also tap the answer choices directly.';
-      } else if (this.isAndroid()) {
-        unsupportedMsg = 'Voice recognition requires Google Chrome on Android (some built-in phone browsers block Web Speech). Please open in Chrome or tap choices directly.';
-      }
-      onError(unsupportedMsg);
-      return false;
-    }
-
-    // Cancel pending reconnect
+    // Cancel pending reconnect & stale watchdogs
+    this.clearWebSpeechWatchdogs();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -2221,6 +2701,37 @@ export class VoiceService {
 
     // Increment session generation so stale events from any prior recognizer are ignored
     const sessionId = ++this.recognitionSessionId;
+
+    const SpeechRecognition =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+
+    // Use Server-Side Gemini Transcription Fallback directly if Web Speech is unavailable
+    // OR previously failed/stalled in this desktop session
+    if (!SpeechRecognition || this.useServerTranscriptionFallback) {
+      this.startServerAudioFallback(sessionId, lang, onResult, onError, onStatusChange);
+      return true;
+    }
+
+    // Stop any previous fallback nodes cleanly (keeping stream closed so Web Speech owns the mic without contention)
+    this.stopServerAudioFallback(true);
+    if (this.micStream) {
+      try {
+        this.micStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+      this.micStream = null;
+    }
+
+    this.captureMode = 'web_speech';
+
+    const triggerServerFallback = (reason: string) => {
+      if (sessionId !== this.recognitionSessionId || !this.shouldKeepListening || this.isTtsSpeaking) {
+        return;
+      }
+      console.info(`[VoiceService] Promoting to server-side Gemini transcription (${reason}).`);
+      this.useServerTranscriptionFallback = true;
+      this.startServerAudioFallback(sessionId, lang, onResult, onError, onStatusChange);
+    };
 
     try {
       if (this.recognition) {
@@ -2239,22 +2750,52 @@ export class VoiceService {
 
       const recognition = new SpeechRecognition();
       this.recognition = recognition;
-      // Continuous mode captures full spoken choices cleanly across desktop and mobile
-      recognition.continuous = true;
+      // On Android Chrome & iOS Safari, continuous=true frequently duplicates words or stalls silently.
+      // Single-utterance mode with clean onend auto-restart is far more reliable on phones & tablets.
+      recognition.continuous = !this.isMobileDevice();
       recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
+      recognition.maxAlternatives = 3;
 
       if (lang === 'hi') recognition.lang = 'hi-IN';
       else if (lang === 'as') recognition.lang = 'as-IN';
       else recognition.lang = 'en-US';
 
       let receivedSpeechInSession = false;
+      let receivedAnyResultInSession = false;
+
+      // Startup watchdog: if Web Speech fails to fire onstart within 1.8s, switch automatically to Gemini fallback
+      this.webSpeechStartWatchdog = setTimeout(() => {
+        if (sessionId === this.recognitionSessionId && !this.isListeningActive) {
+          triggerServerFallback('Web Speech startup timeout');
+        }
+      }, 1800);
 
       recognition.onstart = () => {
         if (sessionId !== this.recognitionSessionId) return;
+        if (this.webSpeechStartWatchdog) {
+          clearTimeout(this.webSpeechStartWatchdog);
+          this.webSpeechStartWatchdog = null;
+        }
         this.consecutiveRecognitionFailures = 0;
         this.isMicPermissionDenied = false;
         this.notifyListeningState(true);
+        onStatusChange?.('listening');
+
+        // Inside embedded preview iframes, Chrome Web Speech often starts silently without routing mic audio.
+        // If Web Speech has never produced a transcript yet, seamlessly switch to Gemini VAD capture after 3s.
+        if (!this.hasEverReceivedWebSpeechResult && this.isRunningInIframe()) {
+          this.webSpeechIframeWatchdog = setTimeout(() => {
+            if (
+              sessionId === this.recognitionSessionId &&
+              !receivedAnyResultInSession &&
+              !this.hasEverReceivedWebSpeechResult &&
+              this.shouldKeepListening &&
+              !this.isTtsSpeaking
+            ) {
+              triggerServerFallback('embedded iframe silent Web Speech');
+            }
+          }, 3000);
+        }
       };
 
       recognition.onaudiostart = () => {
@@ -2271,6 +2812,14 @@ export class VoiceService {
         if (sessionId !== this.recognitionSessionId) return;
         receivedSpeechInSession = true;
         VoiceService.notifyAudioLevel(75);
+        // If speech audio is detected but Web Speech yields zero transcripts within 2.2s, promote to Gemini fallback
+        if (!this.webSpeechSpeechWatchdog) {
+          this.webSpeechSpeechWatchdog = setTimeout(() => {
+            if (sessionId === this.recognitionSessionId && !receivedAnyResultInSession) {
+              triggerServerFallback('speech detected with zero Web Speech transcripts');
+            }
+          }, 2200);
+        }
       };
 
       recognition.onspeechend = () => {
@@ -2286,10 +2835,14 @@ export class VoiceService {
       recognition.onresult = (event: any) => {
         if (sessionId !== this.recognitionSessionId) return;
         receivedSpeechInSession = true;
+        receivedAnyResultInSession = true;
+        this.hasEverReceivedWebSpeechResult = true;
+        this.clearWebSpeechWatchdogs();
         this.consecutiveRecognitionFailures = 0;
 
         let interim = '';
         let currentFinal = '';
+        const altSet = new Set<string>();
 
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           const item = event.results[i];
@@ -2298,12 +2851,16 @@ export class VoiceService {
           } else {
             interim += item[0].transcript;
           }
+          const altCount = Math.min(item.length || 1, 3);
+          for (let a = 0; a < altCount; a++) {
+            const altText = (item[a]?.transcript || '').trim();
+            if (altText) altSet.add(altText);
+          }
         }
 
         if (currentFinal) {
           const trimmedFinal = currentFinal.trim();
           const now = Date.now();
-          // Guard against duplicate consecutive final transcripts emitted by Android Chrome / Xiaomi / OPPO / Vivo SpeechRecognition
           const isDuplicateAndroidEcho =
             this.isAndroid() &&
             trimmedFinal &&
@@ -2320,6 +2877,8 @@ export class VoiceService {
         }
 
         const fullText = (this.accumulatedTranscript + (interim ? ` ${interim.trim()}` : '')).trim();
+        const alternatives = Array.from(new Set([fullText, ...Array.from(altSet)])).filter(Boolean);
+
         if (fullText) {
           VoiceService.notifyAudioLevel(85);
 
@@ -2343,86 +2902,97 @@ export class VoiceService {
 
             if (isExplicitPauseOrChoice) {
               this.cancel(true);
-              onResult(fullText, !!currentFinal);
+              onResult(fullText, !!currentFinal, alternatives);
             }
             return;
           }
 
-          // In listening mode (reading phase is null), NEVER discard or suppress user speech!
-          onResult(fullText, !!currentFinal);
+          onResult(fullText, !!currentFinal, alternatives);
         }
       };
 
       recognition.onerror = (event: any) => {
         if (sessionId !== this.recognitionSessionId) return;
 
-        // Ignorable benign events on mobile and desktop
-        if (event.error === 'no-speech' || event.error === 'aborted') {
+        if (event.error === 'aborted') {
+          return;
+        }
+
+        if (event.error === 'no-speech') {
+          if (!this.hasEverReceivedWebSpeechResult) {
+            triggerServerFallback('Web Speech no-speech with no prior results');
+          }
           return;
         }
 
         console.warn('SpeechRecognition error:', event.error);
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+
+        // Automatically switch to server-side Gemini transcription for network, audio-capture,
+        // service-not-allowed (common in iframes), or language-not-supported errors!
+        if (
+          event.error === 'network' ||
+          event.error === 'audio-capture' ||
+          event.error === 'service-not-allowed' ||
+          event.error === 'language-not-supported'
+        ) {
+          triggerServerFallback(`Web Speech error: ${event.error}`);
+          return;
+        }
+
+        if (event.error === 'not-allowed') {
           this.isMicPermissionDenied = true;
           this.shouldKeepListening = false;
           this.notifyListeningState(false);
+          onStatusChange?.('ready');
           let message = 'Microphone permission was denied. Please enable Microphone in your browser site settings or tap your answer choices directly.';
           if (VoiceService.isIOS()) {
             message = 'Microphone access is blocked. On iPhone/iPad: tap the "aA" or settings icon in Safari > Website Settings > Microphone > Allow, then tap Retry.';
           } else if (VoiceService.isAndroid()) {
-            message = 'Microphone permission is blocked. On Android (Xiaomi/OPPO/Vivo/Chrome): tap the lock/tune icon in the address bar > Permissions > Microphone > Allow, then tap Retry — or simply tap answer choices on screen.';
+            message = 'Microphone permission is blocked. On Android: tap the lock/tune icon in the address bar > Permissions > Microphone > Allow, then tap Retry.';
           }
           onError(message);
           return;
         }
 
-        if (event.error === 'audio-capture') {
-          this.consecutiveRecognitionFailures++;
-          if (this.consecutiveRecognitionFailures >= 2) {
-            this.shouldKeepListening = false;
-            this.notifyListeningState(false);
-          }
-          onError('Microphone is currently unavailable or in use by another app (such as a phone call or recorder). Close other audio apps and tap Retry, or tap choices directly.');
-          return;
-        }
-
-        if (event.error === 'network') {
-          this.consecutiveRecognitionFailures++;
-          onError('Temporary network interruption for speech recognition. Reconnecting automatically, or tap answer choices on screen.');
-          return;
-        }
-
-        this.consecutiveRecognitionFailures++;
-        onError('Voice input paused temporarily. Tap the Microphone button to resume, or tap any answer choice directly.');
+        triggerServerFallback(`Web Speech unexpected error: ${event.error}`);
       };
 
       recognition.onend = () => {
         if (sessionId !== this.recognitionSessionId) return;
+        this.clearWebSpeechWatchdogs();
 
         if (this.recognition === recognition) {
           this.recognition = null;
         }
 
-        // Pause quietly if backgrounded; visibilitychange handler will resume safely
+        // If already promoted to server fallback, do not restart Web Speech
+        if (this.useServerTranscriptionFallback) {
+          return;
+        }
+
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
           this.isTemporarilyInterruptedByBackground = true;
           this.notifyListeningState(false);
           return;
         }
 
-        // If the app still desires listening and assistant is not speaking and permission was not denied, auto-reconnect cleanly with capped backoff
         if (this.shouldKeepListening && !this.isTtsSpeaking && !this.isMicPermissionDenied) {
-          if (!receivedSpeechInSession) {
+          if (!receivedSpeechInSession && !receivedAnyResultInSession) {
             this.consecutiveRecognitionFailures++;
+            // If Web Speech ends without producing any transcript when it has never worked, switch cleanly to Gemini fallback
+            if (!this.hasEverReceivedWebSpeechResult && this.consecutiveRecognitionFailures >= 1) {
+              triggerServerFallback('Web Speech ended with zero transcripts');
+              return;
+            }
           } else {
             this.consecutiveRecognitionFailures = 0;
           }
 
-          // Cap consecutive empty/failed restarts on aggressive Android OEM browsers to prevent battery drain or UI stutter
           if (this.consecutiveRecognitionFailures > 6) {
             this.shouldKeepListening = false;
             this.notifyListeningState(false);
-            onError('Microphone paused to save battery after inactivity. Tap "Tap to Speak" whenever you are ready, or tap choices on screen.');
+            onStatusChange?.('ready');
+            onError('Microphone paused after inactivity. Click "Tap to Speak" whenever you are ready, or click any choice above.');
             return;
           }
 
@@ -2441,18 +3011,23 @@ export class VoiceService {
               this.lastResultCb &&
               this.lastErrorCb
             ) {
-              this.startListening(this.currentLang, this.lastResultCb, this.lastErrorCb);
+              this.startListening(
+                this.currentLang,
+                this.lastResultCb,
+                this.lastErrorCb,
+                this.lastStatusCb || undefined
+              );
             }
           }, delay);
         } else {
           this.notifyListeningState(false);
+          onStatusChange?.('ready');
         }
       };
 
       try {
         recognition.start();
       } catch (startErr: any) {
-        // Handle InvalidStateError on mobile WebKit/Chrome when previous session was still cleaning up
         if (startErr.name === 'InvalidStateError' || startErr.message?.includes('already started')) {
           this.reconnectTimer = setTimeout(() => {
             if (
@@ -2462,20 +3037,25 @@ export class VoiceService {
               this.lastResultCb &&
               this.lastErrorCb
             ) {
-              this.startListening(this.currentLang, this.lastResultCb, this.lastErrorCb);
+              this.startListening(
+                this.currentLang,
+                this.lastResultCb,
+                this.lastErrorCb,
+                this.lastStatusCb || undefined
+              );
             }
-          }, 380);
+          }, 320);
           return true;
         }
-        throw startErr;
+        triggerServerFallback(`Web Speech start exception: ${startErr?.message || startErr}`);
+        return true;
       }
 
       return true;
     } catch (err: any) {
-      console.warn('Failed to start speech recognition:', err);
-      this.notifyListeningState(false);
-      onError(err.message || 'Microphone could not be started. Please check browser permissions or tap choices directly.');
-      return false;
+      console.warn('Failed to start Web Speech recognition; switching to server transcription:', err);
+      triggerServerFallback('Web Speech init exception');
+      return true;
     }
   }
 
@@ -2485,6 +3065,7 @@ export class VoiceService {
     this.recognitionSessionId++;
     this.consecutiveRecognitionFailures = 0;
     this.accumulatedTranscript = '';
+    this.clearWebSpeechWatchdogs();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -2502,7 +3083,20 @@ export class VoiceService {
         // ignore
       }
     }
+    this.stopServerAudioFallback(this.isMobileDevice());
     this.notifyListeningState(false);
+    this.lastStatusCb?.('ready');
+  }
+
+  /**
+   * Immediately sends any buffered speech in server-side Gemini fallback mode for transcription
+   * (ideal for mobile/tablet users who tap "Send Voice" right after speaking).
+   */
+  public static flushServerAudioCapture(): boolean {
+    if (this.flushPendingSpeechFn) {
+      return this.flushPendingSpeechFn();
+    }
+    return false;
   }
 
   public static clearAccumulatedTranscript(): void {

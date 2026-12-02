@@ -26,6 +26,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { PatientProfile, VerifiedUpiScreenshot } from '../types/clinical';
+import { VoiceService } from '../services/voiceService';
 import { ThriveFlourishLogo } from './ThriveFlourishLogo';
 import { UpiScreenshotUploader } from './UpiScreenshotUploader';
 
@@ -312,6 +313,7 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
 
   const handleInitiatePayment = (e: React.FormEvent) => {
     e.preventDefault();
+    VoiceService.unlockMobileAudio();
 
     // Require a strictly verified UPI payment screenshot unless already paid
     if (!activeVerifiedScreenshot?.verified && !checkoutAlreadyDone && !hasAlreadyPaid) {
@@ -504,7 +506,7 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedCurrency('INR')}
-                    className={`min-h-[34px] px-2.5 py-1 rounded font-medium cursor-pointer touch-manipulation ${
+                    className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] px-3 py-1 rounded font-medium cursor-pointer touch-manipulation ${
                       selectedCurrency === 'INR'
                         ? 'bg-orange-500 text-white'
                         : 'text-stone-400 hover:text-white'
@@ -515,7 +517,7 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedCurrency('USD')}
-                    className={`min-h-[34px] px-2.5 py-1 rounded font-medium cursor-pointer touch-manipulation ${
+                    className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] px-3 py-1 rounded font-medium cursor-pointer touch-manipulation ${
                       selectedCurrency === 'USD'
                         ? 'bg-orange-500 text-white'
                         : 'text-stone-400 hover:text-white'
@@ -528,7 +530,7 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowInfoModal(true)}
-                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-stone-800 hover:bg-stone-700 border border-stone-600 flex items-center justify-center text-orange-400 transition-colors cursor-pointer touch-manipulation"
+                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-full bg-stone-800 hover:bg-stone-700 border border-stone-600 flex items-center justify-center text-orange-400 transition-colors cursor-pointer touch-manipulation"
                   title="Payment Information"
                   aria-label="Payment Information"
                 >
@@ -607,10 +609,11 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
                               setIsHighlighted(true);
                               uploadCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                             } else {
+                              VoiceService.unlockMobileAudio();
                               onTakeTestFirst();
                             }
                           }}
-                          className="w-full sm:w-auto min-h-[42px] shrink-0 px-3.5 py-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-xl font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5 text-xs cursor-pointer touch-manipulation"
+                          className="w-full sm:w-auto min-h-[44px] shrink-0 px-3.5 py-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-xl font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5 text-xs cursor-pointer touch-manipulation"
                         >
                           <span>{activeVerifiedScreenshot?.verified ? 'Enter Test' : 'Upload Screenshot to Enter'}</span>
                           <ArrowRight className="w-3 h-3" />

@@ -92,29 +92,29 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ============================================================== */}
       {/* MOBILE COMPACT TOP BAR (< 768px): Strictly <= 52px height     */}
       {/* ============================================================== */}
-      <div className="flex md:hidden items-center justify-between px-3.5 py-1.5 sm:py-2 min-h-[48px] sm:min-h-[52px] landscape:min-h-[42px] landscape:py-1">
+      <div className="flex md:hidden items-center justify-between gap-2 px-3 py-1.5 min-h-[52px] landscape:min-h-[44px] landscape:py-1">
         {/* Left: Brand Icon + Title */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <ThriveFlourishLogo className="h-8 w-auto shrink-0" variant="icon" />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-bold text-stone-900 truncate">MindVoice</span>
-              <span className="text-[10px] font-semibold text-purple-800 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200 truncate">
-                {viewMode === 'patient' ? 'Patient' : viewMode === 'clinician' ? 'Clinician' : 'Admin CRM'}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-stone-900 truncate">ADHD Test</span>
+              <span className="text-[10px] font-semibold text-purple-800 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 whitespace-nowrap shrink-0">
+                {viewMode === 'patient' ? 'Patient' : viewMode === 'clinician' ? 'Clinician' : 'Admin'}
               </span>
               {currentUser && isSuperAdmin && (
-                <span className="text-[9px] font-bold uppercase tracking-wide text-white bg-indigo-700 px-1.5 py-0.5 rounded shrink-0">
-                  Super Admin
+                <span className="hidden xs:inline-block text-[9px] font-bold uppercase tracking-wide text-white bg-indigo-700 px-1.5 py-0.5 rounded shrink-0">
+                  Super
                 </span>
               )}
               {currentUser && isAdmin && !isSuperAdmin && (
-                <span className="text-[9px] font-bold uppercase tracking-wide text-violet-900 bg-violet-100 border border-violet-200 px-1.5 py-0.5 rounded shrink-0">
+                <span className="hidden xs:inline-block text-[9px] font-bold uppercase tracking-wide text-violet-900 bg-violet-100 border border-violet-200 px-1.5 py-0.5 rounded shrink-0">
                   Admin
                 </span>
               )}
             </div>
             {!isPaymentExemptAdmin && patientProfile && hasPaid && (
-              <p className="text-[10px] text-violet-700 truncate font-medium">
+              <p className="text-[10px] text-violet-700 truncate font-medium leading-tight">
                 ✓ {patientProfile.fullName}
               </p>
             )}
@@ -123,13 +123,13 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Quick Language Toggle / Live Voice / Hamburger Menu */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Quick Language Toggle on Mobile Header */}
-          <div className="inline-flex p-0.5 bg-stone-100 border border-stone-300 rounded-lg shadow-2xs">
+          {/* Quick Language Toggle on Mobile Header (EN / HI / AS) */}
+          <div className="inline-flex p-0.5 bg-stone-100 border border-stone-300 rounded-xl shadow-2xs">
             <button
               id="mobile-header-lang-en"
               type="button"
               onClick={() => onLanguageChange('en')}
-              className={`min-h-[34px] px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer touch-manipulation ${
+              className={`min-h-[38px] min-w-[34px] px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer touch-manipulation whitespace-nowrap ${
                 currentLang === 'en'
                   ? 'bg-purple-700 text-white shadow-2xs'
                   : 'text-stone-700 hover:text-stone-900'
@@ -142,7 +142,7 @@ export const Header: React.FC<HeaderProps> = ({
               id="mobile-header-lang-hi"
               type="button"
               onClick={() => onLanguageChange('hi')}
-              className={`min-h-[34px] px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer touch-manipulation ${
+              className={`min-h-[38px] min-w-[34px] px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer touch-manipulation whitespace-nowrap ${
                 currentLang === 'hi'
                   ? 'bg-purple-700 text-white shadow-2xs'
                   : 'text-stone-700 hover:text-stone-900'
@@ -151,17 +151,31 @@ export const Header: React.FC<HeaderProps> = ({
             >
               HI
             </button>
+            <button
+              id="mobile-header-lang-as"
+              type="button"
+              onClick={() => onLanguageChange('as')}
+              className={`min-h-[38px] min-w-[34px] px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer touch-manipulation whitespace-nowrap ${
+                currentLang === 'as'
+                  ? 'bg-purple-700 text-white shadow-2xs'
+                  : 'text-stone-700 hover:text-stone-900'
+              }`}
+              title="Switch to Assamese (অসমীয়া)"
+            >
+              AS
+            </button>
           </div>
 
           {onOpenLiveVoice && (
             <button
               type="button"
               onClick={onOpenLiveVoice}
-              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-purple-700 text-white text-xs font-bold shadow-2xs active:scale-95 transition-all flex items-center gap-1 cursor-pointer touch-manipulation"
+              className="min-h-[40px] min-w-[40px] px-2.5 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold shadow-2xs active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
               title="Live Voice AI"
+              aria-label="Open Live Voice Companion"
             >
-              <Sparkles className="w-3.5 h-3.5 text-purple-200 animate-pulse" />
-              <span className="text-[11px]">Live</span>
+              <Sparkles className="w-3.5 h-3.5 text-purple-200 shrink-0" />
+              <span className="text-[11px] hidden min-[400px]:inline">Live</span>
             </button>
           )}
 
@@ -169,8 +183,9 @@ export const Header: React.FC<HeaderProps> = ({
             id="mobile-header-menu-toggle-btn"
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-xl border border-stone-300 hover:bg-stone-100 text-stone-700 transition-colors active:scale-95 cursor-pointer flex items-center justify-center min-h-[40px] min-w-[40px] touch-manipulation"
+            className="p-2 rounded-xl border border-stone-300 hover:bg-stone-100 text-stone-700 transition-colors active:scale-95 cursor-pointer flex items-center justify-center min-h-[44px] min-w-[44px] touch-manipulation shrink-0"
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X className="w-5 h-5 text-stone-800" /> : <Menu className="w-5 h-5 text-stone-800" />}
           </button>
@@ -256,7 +271,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onLanguageChange('en');
                   setMobileMenuOpen(false);
                 }}
-                className={`min-h-[40px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer touch-manipulation ${
                   currentLang === 'en'
                     ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
                     : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
@@ -270,7 +285,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onLanguageChange('hi');
                   setMobileMenuOpen(false);
                 }}
-                className={`min-h-[40px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer touch-manipulation ${
                   currentLang === 'hi'
                     ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
                     : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
@@ -284,7 +299,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onLanguageChange('as');
                   setMobileMenuOpen(false);
                 }}
-                className={`min-h-[40px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer touch-manipulation ${
                   currentLang === 'as'
                     ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
                     : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
@@ -306,13 +321,16 @@ export const Header: React.FC<HeaderProps> = ({
                   key={sp}
                   type="button"
                   onClick={() => onSpeedChange(sp)}
-                  className={`min-h-[38px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    speed === sp
+                  className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer touch-manipulation ${
+                    speed === sp ||
+                    (sp === 'slow' && speed === '0.75x') ||
+                    (sp === 'normal' && speed === '1.0x') ||
+                    (sp === 'fast' && (speed === '1.25x' || speed === '1.5x'))
                       ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
                       : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
                   }`}
                 >
-                  <span>{sp === 'slow' ? '0.75x' : sp === 'fast' ? '1.25x' : '1.0x'}</span>
+                  <span>{sp === 'slow' ? 'Slow 0.75x' : sp === 'fast' ? 'Fast 1.25x' : 'Normal 1.0x'}</span>
                 </button>
               ))}
             </div>
@@ -330,18 +348,18 @@ export const Header: React.FC<HeaderProps> = ({
                   onSelectInstrument('SNAP-IV-26');
                   setMobileMenuOpen(false);
                 }}
-                className={`min-h-[40px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer touch-manipulation ${
+                className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer touch-manipulation ${
                   selectedInstrumentId === 'SNAP-IV-26'
                     ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
                     : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
                 }`}
               >
-                ADHD Test (SNAP-IV)
+                ADHD Test (SNAP-IV 26-Item)
               </button>
             </div>
             {instruments.length > 1 && (
-              <div className="flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2">
-                <Activity className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+              <div className="flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 min-h-[44px]">
+                <Activity className="w-4 h-4 text-purple-700 shrink-0" />
                 <select
                   aria-label="Select Clinical Scale"
                   value={selectedInstrumentId}
@@ -349,7 +367,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onSelectInstrument(e.target.value);
                     setMobileMenuOpen(false);
                   }}
-                  className="w-full bg-transparent text-xs font-bold text-stone-900 focus:outline-hidden cursor-pointer"
+                  className="w-full bg-transparent text-base sm:text-xs font-bold text-stone-900 focus:outline-hidden cursor-pointer"
                 >
                   {instruments.map((inst) => (
                     <option key={inst.instrument_id} value={inst.instrument_id}>
@@ -361,7 +379,7 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* 3c. Interaction Mode (Voice vs Read Only) & Noise Reduction */}
+          {/* 3c. Interaction Mode (Voice vs Read Only), Voice Intro & Noise Reduction */}
           <div className="space-y-2.5">
             {onInteractionModeChange && (
               <div>
@@ -375,13 +393,13 @@ export const Header: React.FC<HeaderProps> = ({
                       onInteractionModeChange('voice');
                       setMobileMenuOpen(false);
                     }}
-                    className={`min-h-[40px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+                    className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                       interactionMode === 'voice'
                         ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
                         : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
                     }`}
                   >
-                    <Volume2 className="w-3.5 h-3.5" />
+                    <Volume2 className="w-4 h-4" />
                     <span>Voice Guided</span>
                   </button>
                   <button
@@ -390,23 +408,70 @@ export const Header: React.FC<HeaderProps> = ({
                       onInteractionModeChange('read_only');
                       setMobileMenuOpen(false);
                     }}
-                    className={`min-h-[40px] py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+                    className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                       interactionMode === 'read_only'
                         ? 'bg-stone-800 text-white border-stone-800 shadow-xs'
                         : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
                     }`}
                   >
-                    <BookOpen className="w-3.5 h-3.5" />
+                    <BookOpen className="w-4 h-4" />
                     <span>Read Only</span>
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2">
-              <span className="text-[11px] font-bold text-stone-700">Voice & Noise Filter</span>
+            {onToggleVoiceIntro && typeof voiceIntroEnabled === 'boolean' && (
+              <div className="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 min-h-[48px]">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-stone-700">
+                  {voiceIntroEnabled ? (
+                    <Volume2 className="w-4 h-4 text-purple-700 shrink-0" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-stone-400 shrink-0" />
+                  )}
+                  <span>Voice Intro Guidance</span>
+                </div>
+                <div className="inline-flex bg-white p-0.5 rounded-lg border border-stone-200">
+                  <button
+                    type="button"
+                    onClick={() => onToggleVoiceIntro(true)}
+                    className={`min-h-[36px] min-w-[44px] px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                      voiceIntroEnabled ? 'bg-purple-700 text-white' : 'text-stone-600'
+                    }`}
+                  >
+                    ON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleVoiceIntro(false)}
+                    className={`min-h-[36px] min-w-[44px] px-2.5 rounded-md text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                      !voiceIntroEnabled ? 'bg-stone-800 text-white' : 'text-stone-600'
+                    }`}
+                  >
+                    OFF
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 min-h-[48px]">
+              <span className="text-xs font-bold text-stone-700">Voice &amp; Noise Filter</span>
               <NoiseReductionControl />
             </div>
+
+            {onOpenVerbatimQA && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenVerbatimQA();
+                  setMobileMenuOpen(false);
+                }}
+                className="w-full min-h-[44px] py-2 px-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-800 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer touch-manipulation"
+              >
+                <BookOpen className="w-4 h-4 text-purple-700" />
+                <span>View Verbatim Questions &amp; Options</span>
+              </button>
+            )}
           </div>
 
           {/* 4. Admin / Super Admin Account, Payment & Session Reset */}
@@ -674,12 +739,12 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-open-live-voice-btn"
                 type="button"
                 onClick={onOpenLiveVoice}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-700 to-purple-800 hover:from-purple-800 hover:to-purple-900 text-white font-semibold shadow-xs transition-all border border-purple-600 cursor-pointer"
+                className="min-h-[38px] lg:min-h-[32px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-700 to-purple-800 hover:from-purple-800 hover:to-purple-900 text-white font-semibold shadow-xs transition-all border border-purple-600 cursor-pointer whitespace-nowrap shrink-0"
                 title="Open real-time voice conversation in Hindi, Assamese & English (Gemini Live API)"
               >
-                <Sparkles className="w-3.5 h-3.5 text-purple-200 animate-pulse" />
+                <Sparkles className="w-3.5 h-3.5 text-purple-200 shrink-0" />
                 <span>Live Voice</span>
-                <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] bg-purple-900/60 text-purple-100 font-medium">
+                <span className="hidden xl:inline-block px-1.5 py-0.5 rounded text-[10px] bg-purple-900/60 text-purple-100 font-medium">
                   हिन्दी • অসমীয়া • EN
                 </span>
               </button>
@@ -746,12 +811,12 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center flex-wrap gap-2">
             {/* Language Selector */}
             <div className="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-lg p-0.5">
-              <Languages className="w-3.5 h-3.5 text-slate-400 ml-1.5" />
+              <Languages className="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0" />
               <button
                 id="header-lang-en-btn"
                 type="button"
                 onClick={() => onLanguageChange('en')}
-                className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[34px] lg:min-h-[28px] px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   currentLang === 'en'
                     ? 'bg-purple-700 text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -763,13 +828,25 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-lang-hi-btn"
                 type="button"
                 onClick={() => onLanguageChange('hi')}
-                className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[34px] lg:min-h-[28px] px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   currentLang === 'hi'
                     ? 'bg-purple-700 text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 हिन्दी
+              </button>
+              <button
+                id="header-lang-as-btn"
+                type="button"
+                onClick={() => onLanguageChange('as')}
+                className={`min-h-[34px] lg:min-h-[28px] px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  currentLang === 'as'
+                    ? 'bg-purple-700 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                অসমীয়া
               </button>
             </div>
 

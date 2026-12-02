@@ -357,7 +357,7 @@ export const TestScoresSection: React.FC<TestScoresSectionProps> = ({
                   {/* SNAP-IV Subset Scores & Suggested Targets Summary */}
                   {test.session.subscale_scores && test.session.subscale_scores.length > 0 && (
                     <div className="mb-4 p-3 rounded-xl bg-purple-50/40 border border-purple-100 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 text-[11px]">
                         <span className="font-bold uppercase tracking-wider text-purple-900">
                           Question Categories &amp; Suggested Targets
                         </span>
@@ -365,7 +365,7 @@ export const TestScoresSection: React.FC<TestScoresSectionProps> = ({
                           Targets: &lt;13/27 Inattention · &lt;13/27 Hyperactivity · &lt;8/24 ODD
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                         {test.session.subscale_scores.map((sub) => {
                           const rule = SNAP_IV_26_CONFIG.subscales.find((r) => r.subscale_id === sub.subscale_id);
                           const avg =
@@ -420,7 +420,7 @@ export const TestScoresSection: React.FC<TestScoresSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => setExpandedTestId(isExpanded ? null : test.id)}
-                      className="w-full sm:w-auto min-h-[42px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 transition-colors font-semibold cursor-pointer touch-manipulation"
+                      className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 transition-colors font-semibold cursor-pointer touch-manipulation"
                     >
                       <Layers className="w-3.5 h-3.5 text-stone-500" />
                       <span>{isExpanded ? 'Hide Question Breakdown' : 'View Question Breakdown'}</span>
@@ -436,7 +436,7 @@ export const TestScoresSection: React.FC<TestScoresSectionProps> = ({
                         type="button"
                         onClick={() => handleDownloadExcel(test)}
                         disabled={isExporting === test.id}
-                        className="w-full sm:w-auto min-h-[42px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-300 font-semibold transition-colors cursor-pointer disabled:opacity-50 touch-manipulation"
+                        className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-300 font-semibold transition-colors cursor-pointer disabled:opacity-50 touch-manipulation"
                         title="Download full report (.xlsx)"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-violet-600" />
@@ -447,7 +447,7 @@ export const TestScoresSection: React.FC<TestScoresSectionProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectSessionToAudit(test.session)}
-                          className="w-full sm:w-auto min-h-[42px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-black text-white font-semibold transition-colors cursor-pointer shadow-2xs touch-manipulation"
+                          className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-black text-white font-semibold transition-colors cursor-pointer shadow-2xs touch-manipulation"
                         >
                           <Stethoscope className="w-3.5 h-3.5" />
                           <span>Clinician Audit</span>

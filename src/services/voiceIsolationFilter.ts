@@ -40,7 +40,7 @@ export class VoiceIsolationProcessor {
     vocalBandpassEnabled: true,
     noiseGateEnabled: true,
     voicePresenceBoost: true,
-    sensitivity: 'balanced',
+    sensitivity: 'gentle',
   };
 
   private static listeners: Set<VoiceIsolationListener> = new Set();

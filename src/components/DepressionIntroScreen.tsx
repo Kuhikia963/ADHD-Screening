@@ -14,7 +14,6 @@ import { AppLanguage, VoiceService, VoiceSpeed } from '../services/voiceService'
 import { LiveVoiceService } from '../services/liveVoiceService';
 import { VerifiedUpiScreenshot } from '../types/clinical';
 import { ThriveFlourishLogo } from './ThriveFlourishLogo';
-import { UpiScreenshotUploader } from './UpiScreenshotUploader';
 
 interface DepressionIntroScreenProps {
   lang: AppLanguage;
@@ -86,10 +85,6 @@ export const DepressionIntroScreen: React.FC<DepressionIntroScreenProps> = ({
     } catch {}
   };
 
-  // Strict UPI Payment Screenshot Upload State
-  const [screenshotError, setScreenshotError] = useState(false);
-  const screenshotSectionRef = useRef<HTMLDivElement | null>(null);
-
   // Mandatory Consent Toggle State: OFF by default
   const [consentAgreed, setConsentAgreed] = useState(false);
   const [consentError, setConsentError] = useState(false);
@@ -109,8 +104,8 @@ export const DepressionIntroScreen: React.FC<DepressionIntroScreenProps> = ({
     });
   };
 
-  // Exact introduction text required by specification (consent-only for payment-exempt admin):
-  const introTextEn = isPaymentExemptAdmin
+  // Introduction text aligned with the 2-step flow (Page 1: Consent Toggle -> Page 2: Payment & Screenshot Upload -> Test):
+  const introTextEn = hasVerifiedPaymentProof
     ? `Welcome to the ADHD Test.
 
 Before beginning this assessment, please switch on the Mandatory Consent toggle below before proceeding.
@@ -120,18 +115,15 @@ I will guide you through the questions and options one at a time. Please choose 
 When you are ready and have provided consent, select Start ADHD Test to begin.`
     : `Welcome to the ADHD Test.
 
-Before beginning this assessment, please note three mandatory requirements:
-1. Payment must be completed before starting the test.
-2. Upload a screenshot of your successful payment as proof of payment.
-3. Switch on the Mandatory Consent toggle before proceeding.
-
-The test can only be started after completing all three requirements: payment, payment screenshot upload, and mandatory consent.
+Before beginning this assessment, please note two simple steps:
+1. Switch on the Mandatory Consent toggle below on this page.
+2. Click Continue to Payment to open the Payment Page, where you will complete payment and upload your payment screenshot to start the ADHD Test.
 
 I will guide you through the questions and options one at a time. Please choose the answer that best describes each item.
 
-When you are ready and have completed all three requirements, select Start ADHD Test to begin.`;
+When you are ready and have enabled consent, select Continue to Payment to proceed.`;
 
-  const introTextHi = isPaymentExemptAdmin
+  const introTextHi = hasVerifiedPaymentProof
     ? `एडीएचडी टेस्ट (ADHD Test) में आपका स्वागत है।
 
 इस मूल्यांकन को शुरू करने से पहले, कृपया आगे बढ़ने के लिए अनिवार्य सहमति (Mandatory Consent) के टॉगल को चालू करें।
@@ -141,18 +133,15 @@ When you are ready and have completed all three requirements, select Start ADHD 
 जब आप तैयार हों और सहमति दे दें, शुरू करने के लिए Start ADHD Test चुनें।`
     : `एडीएचडी टेस्ट (ADHD Test) में आपका स्वागत है।
 
-इस मूल्यांकन को शुरू करने से पहले, कृपया तीन अनिवार्य आवश्यकताएं ध्यानपूर्वक पूरी करें:
-1. टेस्ट शुरू करने से पहले शुल्क भुगतान पूरा करना आवश्यक है।
-2. भुगतान के प्रमाण के रूप में सफल भुगतान का स्क्रीनशॉट अपलोड करें।
-3. आगे बढ़ने से पहले अनिवार्य सहमति (Mandatory Consent) के टॉगल को चालू करें।
-
-यह टेस्ट केवल इन तीनों आवश्यकताओं—भुगतान, भुगतान का स्क्रीनशॉट अपलोड, और अनिवार्य सहमति—के पूरा होने के बाद ही शुरू किया जा सकता है।
+इस मूल्यांकन को शुरू करने के लिए कृपया दो आसान चरण पूरे करें:
+1. इस पृष्ठ पर नीचे दिए गए अनिवार्य सहमति (Mandatory Consent) के टॉगल को चालू करें।
+2. अगले Payment Page पर जाने के लिए Continue to Payment चुनें, जहाँ आप शुल्क भुगतान पूरा करके भुगतान का स्क्रीनशॉट अपलोड करेंगे और ADHD Test शुरू करेंगे।
 
 मैं एक-एक करके सभी प्रश्नों और विकल्पों में आपका मार्गदर्शन करूंगी। कृपया वह उत्तर चुनें जो प्रत्येक कथन को सबसे अच्छी तरह दर्शाता हो।
 
-जब आप तैयार हों और तीनों आवश्यकताएं पूरी कर लें, शुरू करने के लिए Start ADHD Test चुनें।`;
+जब आप तैयार हों और सहमति चालू कर दें, आगे बढ़ने के लिए Continue to Payment चुनें।`;
 
-  const introTextAs = isPaymentExemptAdmin
+  const introTextAs = hasVerifiedPaymentProof
     ? `এডিএইচডি টেষ্ট (ADHD Test)-লৈ স্বাগতম।
 
 এই মূল্যায়ন আৰম্ভ কৰাৰ পূৰ্বে, অনুগ্ৰহ কৰি আগবাঢ়িবলৈ বাধ্যতামূলক সন্মতিৰ (Mandatory Consent) টগলটো অন কৰক।
@@ -162,22 +151,19 @@ When you are ready and have completed all three requirements, select Start ADHD 
 যেতিয়া আপুনি সাজু হয় আৰু সন্মতি দিয়ে, আৰম্ভ কৰিবলৈ Start ADHD Test নিৰ্বাচন কৰক।`
     : `এডিএইচডি টেষ্ট (ADHD Test)-লৈ স্বাগতম।
 
-এই মূল্যায়ন আৰম্ভ কৰাৰ পূৰ্বে, অনুগ্ৰহ কৰি তিনিটা চৰ্ত পূৰণ কৰাটো বাধ্যতামূলক:
-১. পৰীক্ষা আৰম্ভ কৰাৰ পূৰ্বে মাচুল পৰিশোধ সম্পূৰ্ণ কৰিব লাগিব।
-২. মাচুল পৰিশোধৰ প্ৰমাণ হিচাপে সফল পৰিশোধৰ স্ক্ৰীণশ্বট আপলোড কৰক।
-৩. আগবাঢ়িবলৈ বাধ্যতামূলক সন্মতিৰ (Mandatory Consent) টগলটো অন কৰক।
-
-মাচুল পৰিশোধ, স্ক্ৰীণশ্বট আপলোড আৰু বাধ্যতামূলক সন্মতি—এই তিনিওটা প্ৰয়োজনীয়তা সম্পূৰ্ণ কৰাৰ পাছতহে টেষ্ট আৰম্ভ কৰিব পাৰিব।
+এই মূল্যায়ন আৰম্ভ কৰিবলৈ অনুগ্ৰহ কৰি দুটা সহজ পদক্ষেপ সম্পূৰ্ণ কৰক:
+১. এই পৃষ্ঠাত তলত দিয়া বাধ্যতামূলক সন্মতিৰ (Mandatory Consent) টগলটো অন কৰক।
+২. পৰৱৰ্তী Payment Page-লৈ যাবলৈ Continue to Payment নিৰ্বাচন কৰক, য'ত আপুনি মাচুল পৰিশোধ কৰি স্ক্ৰীণশ্বট আপলোড কৰাৰ পাছত ADHD Test আৰম্ভ কৰিব পাৰিব।
 
 মই এটা এটাকৈ প্ৰশ্ন আৰু সকলো উপলব্ধ বিকল্পত আপোনাক সহায় কৰিম।
 
-যেতিয়া আপুনি সাজু হয় আৰু তিনিওটা চৰ্ত পূৰণ কৰে, আৰম্ভ কৰিবলৈ Start ADHD Test নিৰ্বাচন কৰক।`;
+যেতিয়া আপুনি সাজু হয় আৰু সন্মতি অন কৰে, আগবাঢ়িবলৈ Continue to Payment নিৰ্বাচন কৰক।`;
 
   const effectiveIntroText =
     lang === 'hi' ? introTextHi : lang === 'as' ? introTextAs : introTextEn;
 
   const getIntroSegments = (): string[] => {
-    if (isPaymentExemptAdmin) {
+    if (hasVerifiedPaymentProof) {
       if (lang === 'hi') {
         return [
           'एडीएचडी टेस्ट में आपका स्वागत है।',
@@ -203,25 +189,25 @@ When you are ready and have completed all three requirements, select Start ADHD 
 
     if (lang === 'hi') {
       return [
-        'एडीएचडी टेस्ट में आपका स्वागत है। इस मूल्यांकन को शुरू करने से पहले तीन आवश्यकताएं पूरी करना अनिवार्य है:',
-        'पहला, टेस्ट शुरू करने से पहले शुल्क भुगतान पूरा करें। दूसरा, भुगतान के प्रमाण के रूप में सफल भुगतान का स्क्रीनशॉट अपलोड करें। तीसरा, आगे बढ़ने के लिए अनिवार्य सहमति यानी Mandatory Consent के टॉगल को चालू करें।',
-        'यह टेस्ट केवल इन तीनों आवश्यकताओं—भुगतान, भुगतान का स्क्रीनशॉट अपलोड, और अनिवार्य सहमति—के पूरा होने के बाद ही शुरू किया जा सकता है।',
-        'मैं एक-एक करके सभी प्रश्नों और विकल्पों में आपका मार्गदर्शन करूंगी। पूरा समय लें। जब आप तैयार हों और तीनों चरण पूरे कर लें, शुरू करने के लिए Start ADHD Test चुनें।',
+        'एडीएचडी टेस्ट में आपका स्वागत है। इस मूल्यांकन को शुरू करने के लिए दो आसान चरण हैं:',
+        'पहला, इस पृष्ठ पर नीचे दिए गए अनिवार्य सहमति यानी Mandatory Consent के टॉगल को चालू करें।',
+        'दूसरा, अगले Payment Page पर जाने के लिए Continue to Payment बटन पर क्लिक करें, जहाँ आप शुल्क भुगतान पूरा करके भुगतान का स्क्रीनशॉट अपलोड करेंगे।',
+        'मैं एक-एक करके सभी प्रश्नों और विकल्पों में आपका मार्गदर्शन करूंगी। जब आप तैयार हों और सहमति चालू कर दें, आगे बढ़ने के लिए Continue to Payment चुनें।',
       ];
     }
     if (lang === 'as') {
       return [
-        'এডিএইচডি টেষ্টলৈ স্বাগতম। এই মূল্যায়ন আৰম্ভ কৰাৰ পূৰ্বে তিনিটা চৰ্ত পূৰণ কৰাটো বাধ্যতামূলক:',
-        'প্ৰথমতে, পৰীক্ষা আৰম্ভ কৰাৰ পূৰ্বে মাচুল পৰিশোধ সম্পূৰ্ণ কৰক। দ্বিতীয়তে, পৰিশোধৰ প্ৰমাণ হিচাপে সফল পৰিশোধৰ স্ক্ৰীণশ্বট আপলোড কৰক। তৃতীয়তে, আগবাঢ়িবলৈ বাধ্যতামূলক সন্মতিৰ Mandatory Consent টগল অন কৰক।',
-        'মাচুল পৰিশোধ, স্ক্ৰীণশ্বট আপলোড আৰু বাধ্যতামূলক সন্মতি—এই তিনিওটা সম্পূৰ্ণ কৰাৰ পাছতহে টেষ্ট আৰম্ভ কৰিব পাৰিব।',
-        'মই প্ৰতিটো প্ৰশ্ন আৰু বিকল্পত আপোনাক সহায় কৰিম। সাজু হ\'লে আৰম্ভ কৰিবলৈ Start ADHD Test নিৰ্বাচন কৰক।',
+        'এডিএইচডি টেষ্টলৈ স্বাগতম। এই মূল্যায়ন আৰম্ভ কৰিবলৈ দুটা সহজ পদক্ষেপ আছে:',
+        'প্ৰথমতে, এই পৃষ্ঠাত তলত দিয়া বাধ্যতামূলক সন্মতিৰ Mandatory Consent টগল অন কৰক।',
+        'দ্বিতীয়তে, পৰৱৰ্তী Payment Page-লৈ যাবলৈ Continue to Payment নিৰ্বাচন কৰক, য\'ত আপুনি মাচুল পৰিশোধ কৰি স্ক্ৰীণশ্বট আপলোড কৰিব।',
+        'মই প্ৰতিটো প্ৰশ্ন আৰু বিকল্পত আপোনাক সহায় কৰিম। সাজু হ\'লে Continue to Payment নিৰ্বাচন কৰক।',
       ];
     }
     return [
-      'Welcome to the ADHD Test. Before beginning this assessment, please note three mandatory requirements:',
-      'First, payment must be completed before starting the test. Second, you must upload a screenshot of your successful payment as proof of payment. Third, you must switch on the Mandatory Consent toggle before proceeding.',
-      'The test can only be started after completing all three requirements: payment, payment screenshot upload, and mandatory consent.',
-      'I will guide you through all questions and options one at a time. Take your time. When you are ready and have completed all three requirements, select Start ADHD Test to begin.',
+      'Welcome to the ADHD Test. There are two simple steps to begin:',
+      'First, switch on the Mandatory Consent toggle below on this page.',
+      'Second, click Continue to Payment to open the Payment Page, where you will complete payment and upload your payment screenshot to start the test.',
+      'I will guide you through all questions and options one at a time. Take your time. When you have enabled consent, select Continue to Payment to proceed.',
     ];
   };
 
@@ -345,14 +331,7 @@ When you are ready and have completed all three requirements, select Start ADHD 
   const handleNextClick = () => {
     if (isStartingTestRef.current) return;
 
-    // 1. Strict Verified UPI Payment Screenshot Check (Requirement 2)
-    if (!hasVerifiedPaymentProof) {
-      setScreenshotError(true);
-      screenshotSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    // 2. Start Test Button Validation: Prevent navigation if consent toggle is OFF
+    // Validate Mandatory Consent Toggle on the Intro Page before proceeding to Payment Page / Test
     if (!consentAgreed) {
       setConsentError(true);
       consentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -368,6 +347,8 @@ When you are ready and have completed all three requirements, select Start ADHD 
     isCancelledRef.current = true;
     pausedByVisibilityRef.current = false;
     isSpeakingIntroRef.current = false;
+    VoiceService.unlockMobileAudio();
+    VoiceService.initializeAudio();
     VoiceService.cancel(false);
     VoiceService.stopListening();
     try {
@@ -491,12 +472,12 @@ When you are ready and have completed all three requirements, select Start ADHD 
             id="depression-top-voice-intro-container"
             className="inline-flex items-center gap-1 p-1 bg-stone-100 border border-stone-200 rounded-full text-xs font-semibold"
           >
-            <span className="text-stone-500 pl-2 text-[11px] font-bold">Voice Intro:</span>
+            <span className="text-stone-500 pl-2 text-[11px] font-bold whitespace-nowrap">Voice Intro:</span>
             <button
               id="depression-top-voice-intro-on-btn"
               type="button"
               onClick={() => handleToggleVoiceIntro(true)}
-              className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+              className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap touch-manipulation ${
                 voiceIntroEnabled
                   ? 'bg-purple-700 text-white shadow-2xs'
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
@@ -509,7 +490,7 @@ When you are ready and have completed all three requirements, select Start ADHD 
               id="depression-top-voice-intro-off-btn"
               type="button"
               onClick={() => handleToggleVoiceIntro(false)}
-              className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+              className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap touch-manipulation ${
                 !voiceIntroEnabled
                   ? 'bg-stone-800 text-white shadow-2xs'
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
@@ -554,28 +535,31 @@ When you are ready and have completed all three requirements, select Start ADHD 
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Assessment Language">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3" role="radiogroup" aria-label="Assessment Language">
             {/* Hindi (Default) */}
             <button
               id="depression-lang-select-hi"
               type="button"
-              onClick={() => onLanguageChange?.('hi')}
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onLanguageChange?.('hi');
+              }}
               aria-checked={lang === 'hi'}
               role="radio"
-              className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer active:scale-98 ${
+              className={`min-h-[56px] p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 cursor-pointer active:scale-98 touch-manipulation ${
                 lang === 'hi'
                   ? 'bg-white border-purple-600 ring-2 ring-purple-500/30 shadow-xs'
                   : 'bg-white/60 border-stone-200 hover:bg-white text-stone-700 hover:border-stone-300'
               }`}
             >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-base text-stone-900">हिन्दी (Hindi)</span>
-                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-300">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-extrabold text-sm sm:text-base text-stone-900">हिन्दी (Hindi)</span>
+                  <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-300">
                     Default
                   </span>
                 </div>
-                <p className="text-xs text-stone-500">सभी प्रश्न व विकल्प हिन्दी में सुने व पढ़े</p>
+                <p className="text-xs text-stone-500">हिन्दी में सुने व पढ़े</p>
               </div>
               <div
                 className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-all ${
@@ -592,20 +576,23 @@ When you are ready and have completed all three requirements, select Start ADHD 
             <button
               id="depression-lang-select-en"
               type="button"
-              onClick={() => onLanguageChange?.('en')}
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onLanguageChange?.('en');
+              }}
               aria-checked={lang === 'en'}
               role="radio"
-              className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer active:scale-98 ${
+              className={`min-h-[56px] p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 cursor-pointer active:scale-98 touch-manipulation ${
                 lang === 'en'
                   ? 'bg-white border-purple-600 ring-2 ring-purple-500/30 shadow-xs'
                   : 'bg-white/60 border-stone-200 hover:bg-white text-stone-700 hover:border-stone-300'
               }`}
             >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-base text-stone-900">English</span>
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-sm sm:text-base text-stone-900">English</span>
                 </div>
-                <p className="text-xs text-stone-500">Listen & read questions and options in English</p>
+                <p className="text-xs text-stone-500">Listen & read in English</p>
               </div>
               <div
                 className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-all ${
@@ -615,6 +602,39 @@ When you are ready and have completed all three requirements, select Start ADHD 
                 }`}
               >
                 {lang === 'en' && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+              </div>
+            </button>
+
+            {/* Assamese */}
+            <button
+              id="depression-lang-select-as"
+              type="button"
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onLanguageChange?.('as');
+              }}
+              aria-checked={lang === 'as'}
+              role="radio"
+              className={`min-h-[56px] p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 cursor-pointer active:scale-98 touch-manipulation ${
+                lang === 'as'
+                  ? 'bg-white border-purple-600 ring-2 ring-purple-500/30 shadow-xs'
+                  : 'bg-white/60 border-stone-200 hover:bg-white text-stone-700 hover:border-stone-300'
+              }`}
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-sm sm:text-base text-stone-900">অসমীয়া</span>
+                </div>
+                <p className="text-xs text-stone-500">অসমীয়াত শুনক আৰু পঢ়ক</p>
+              </div>
+              <div
+                className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-all ${
+                  lang === 'as'
+                    ? 'border-purple-600 bg-purple-600 text-white'
+                    : 'border-stone-300 bg-white'
+                }`}
+              >
+                {lang === 'as' && <Check className="w-3.5 h-3.5 stroke-[3]" />}
               </div>
             </button>
           </div>
@@ -631,7 +651,7 @@ When you are ready and have completed all three requirements, select Start ADHD 
                 एडीएचडी टेस्ट (ADHD Test) में आपका स्वागत है।
               </p>
 
-              {isPaymentExemptAdmin ? (
+              {hasVerifiedPaymentProof ? (
                 <div className="p-4 rounded-xl bg-purple-50/80 border border-purple-200/90 text-stone-800 space-y-1.5">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-purple-900">
                     टेस्ट शुरू करने से पहले:
@@ -641,19 +661,14 @@ When you are ready and have completed all three requirements, select Start ADHD 
                   </p>
                 </div>
               ) : (
-                /* Mandatory 3 Requirements Alert Box */
                 <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200/90 text-stone-800 space-y-2">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
-                    टेस्ट शुरू करने के लिए 3 अनिवार्य आवश्यकताएं:
+                    टेस्ट शुरू करने के 2 चरण:
                   </p>
                   <ol className="list-decimal list-inside space-y-1.5 text-xs sm:text-sm font-medium text-stone-800">
-                    <li><strong>भुगतान:</strong> टेस्ट शुरू करने से पहले शुल्क भुगतान पूरा करना आवश्यक है।</li>
-                    <li><strong>स्क्रीनशॉट अपलोड:</strong> सफल भुगतान का स्क्रीनशॉट प्रमाण के रूप में अपलोड करें।</li>
-                    <li><strong>अनिवार्य सहमति:</strong> आगे बढ़ने के लिए नीचे दिए गए 'Mandatory Consent' टॉगल को ऑन करें।</li>
+                    <li><strong>अनिवार्य सहमति (इस पृष्ठ पर):</strong> नीचे दिए गए 'Mandatory Consent' टॉगल को ऑन करें।</li>
+                    <li><strong>भुगतान और स्क्रीनशॉट अपलोड (अगला पेज):</strong> अगले Payment Page पर शुल्क भुगतान पूरा करें और भुगतान का स्क्रीनशॉट अपलोड करके टेस्ट शुरू करें।</li>
                   </ol>
-                  <p className="text-xs font-semibold text-amber-900 pt-1">
-                    * यह टेस्ट केवल इन तीनों आवश्यकताओं—भुगतान, स्क्रीनशॉट अपलोड, और अनिवार्य सहमति—के पूरा होने के बाद ही शुरू किया जा सकता है।
-                  </p>
                 </div>
               )}
 
@@ -661,9 +676,9 @@ When you are ready and have completed all three requirements, select Start ADHD 
                 मैं एक-एक करके प्रश्नों और विकल्पों में आपका मार्गदर्शन करूंगी। कृपया वह उत्तर चुनें जो प्रत्येक कथन को सबसे अच्छी तरह दर्शाता हो।
               </p>
               <p className="font-semibold text-stone-800">
-                {isPaymentExemptAdmin
+                {hasVerifiedPaymentProof
                   ? 'जब आप तैयार हों और सहमति दे दें, शुरू करने के लिए Start ADHD Test चुनें।'
-                  : 'जब आप तैयार हों और तीनों आवश्यकताएं पूरी कर लें, शुरू करने के लिए Start ADHD Test चुनें।'}
+                  : 'सहमति ऑन करने के बाद अगले Payment Page पर जाने के लिए नीचे दिया गया बटन चुनें।'}
               </p>
             </>
           ) : (
@@ -672,7 +687,7 @@ When you are ready and have completed all three requirements, select Start ADHD 
                 Welcome to the ADHD Test.
               </p>
 
-              {isPaymentExemptAdmin ? (
+              {hasVerifiedPaymentProof ? (
                 <div className="p-4 rounded-xl bg-purple-50/80 border border-purple-200/90 text-stone-800 space-y-1.5">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-purple-900">
                     Before Starting the Test:
@@ -682,19 +697,14 @@ When you are ready and have completed all three requirements, select Start ADHD 
                   </p>
                 </div>
               ) : (
-                /* Mandatory 3 Requirements Alert Box */
                 <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200/90 text-stone-800 space-y-2">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
-                    Three Mandatory Requirements to Start the Test:
+                    2 Simple Steps to Start the ADHD Test:
                   </p>
                   <ol className="list-decimal list-inside space-y-1.5 text-xs sm:text-sm font-medium text-stone-800">
-                    <li><strong>Payment:</strong> Payment must be completed before starting the test.</li>
-                    <li><strong>Payment Screenshot:</strong> Upload a screenshot of your successful payment as proof of payment.</li>
-                    <li><strong>Mandatory Consent:</strong> Switch on the Mandatory Consent toggle below before proceeding.</li>
+                    <li><strong>Mandatory Consent (Step 1 — This Page):</strong> Switch on the Mandatory Consent toggle below.</li>
+                    <li><strong>Payment &amp; Screenshot Upload (Step 2 — Next Page):</strong> Click the button below to open the Payment Page, complete payment, and upload your payment screenshot to start the test.</li>
                   </ol>
-                  <p className="text-xs font-semibold text-amber-900 pt-1">
-                    * The test can strictly only be started after completing all three requirements: payment, payment screenshot upload, and mandatory consent.
-                  </p>
                 </div>
               )}
 
@@ -702,9 +712,9 @@ When you are ready and have completed all three requirements, select Start ADHD 
                 I will guide you through the questions and options one at a time. Please choose the answer that best describes each item.
               </p>
               <p className="font-semibold text-stone-800">
-                {isPaymentExemptAdmin
+                {hasVerifiedPaymentProof
                   ? 'When you are ready and have provided consent, select Start ADHD Test to begin.'
-                  : 'When you are ready and have completed all three requirements, select Start ADHD Test to begin.'}
+                  : 'Once you switch on Mandatory Consent below, click Continue to Payment to proceed to Step 2.'}
               </p>
               {lang === 'as' && (
                 <div className="pt-3 mt-3 border-t border-stone-200 text-xs text-stone-600 space-y-2">
@@ -814,57 +824,6 @@ When you are ready and have completed all three requirements, select Start ADHD 
           </div>
         )}
 
-        {/* Strict UPI Payment Confirmation Screenshot Upload Section (Hidden for authorized payment-exempt admin) */}
-        {!isPaymentExemptAdmin && (
-          <div
-            ref={screenshotSectionRef}
-            id="depression-intro-upi-upload-section"
-            className={`p-4 sm:p-5 rounded-2xl transition-all duration-200 text-left space-y-3 ${
-              screenshotError && !hasVerifiedPaymentProof
-                ? 'border-2 border-red-500 bg-red-50/40 shadow-md ring-4 ring-red-500/15'
-                : hasVerifiedPaymentProof
-                ? 'border-2 border-violet-500/80 bg-violet-50/30 shadow-2xs'
-                : 'border border-stone-300 bg-stone-50/90 shadow-2xs'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-stone-800">
-                  UPI Payment Confirmation Screenshot
-                </span>
-                {hasVerifiedPaymentProof ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-800 bg-violet-100 border border-violet-300 px-2 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-violet-600" />
-                    Verified
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 bg-amber-100/80 border border-amber-300 px-2 py-0.5 rounded-full">
-                    Required • JPG / PNG Only
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] font-semibold text-stone-500">
-                GPay • PhonePe • Paytm • BHIM • Bank UPI
-              </span>
-            </div>
-
-            <UpiScreenshotUploader
-              verifiedScreenshot={verifiedScreenshot}
-              onVerified={(verified) => {
-                setScreenshotError(false);
-                onScreenshotVerified?.(verified);
-              }}
-              onRemove={() => {
-                onScreenshotRemoved?.();
-              }}
-              highlighted={screenshotError && !hasVerifiedPaymentProof}
-              variant="intro"
-              inputId="depression-intro-upi-file-input"
-              cardId="depression-intro-upi-upload-card"
-            />
-          </div>
-        )}
-
         {/* Mandatory Participant Consent Toggle Section */}
         <div
           ref={consentSectionRef}
@@ -942,22 +901,21 @@ When you are ready and have completed all three requirements, select Start ADHD 
           </div>
         </div>
 
-        {/* Prominent Red Button to Enter the Test */}
+        {/* Prominent Red Button to Proceed to Payment Page (Step 2) or Start ADHD Test */}
         <div className="pt-4 border-t border-stone-200 flex flex-col items-center gap-2">
           <button
             id="depression-intro-next-btn"
             type="button"
             onClick={handleNextClick}
-            className="w-full sm:w-auto min-w-[260px] px-8 py-4 rounded-2xl bg-red-600 hover:bg-red-700 active:bg-red-800 active:scale-98 text-white font-bold text-base shadow-lg shadow-red-600/30 hover:shadow-xl hover:shadow-red-600/40 transition-all flex items-center justify-center gap-3 cursor-pointer group"
+            className="w-full sm:w-auto min-h-[52px] min-w-[260px] px-8 py-4 rounded-2xl bg-red-600 hover:bg-red-700 active:bg-red-800 active:scale-98 text-white font-bold text-base shadow-lg shadow-red-600/30 hover:shadow-xl hover:shadow-red-600/40 transition-all flex items-center justify-center gap-3 cursor-pointer group touch-manipulation"
           >
-            <span>Start ADHD Test</span>
+            <span>{hasVerifiedPaymentProof ? 'Start ADHD Test' : 'Continue to Payment'}</span>
             <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
           </button>
           <p className="text-xs text-stone-500">
-            Click the red button above to enter Question 1 of 26.
-            {!isPaymentExemptAdmin && (
-              <> <em>(Payment screenshot upload required for test entry)</em></>
-            )}
+            {hasVerifiedPaymentProof
+              ? 'Click the button above to enter Question 1 of 26.'
+              : 'Next: Complete registration, payment & upload payment screenshot on the Payment Page to start Question 1 of 26.'}
           </p>
         </div>
       </div>

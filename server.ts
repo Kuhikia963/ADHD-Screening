@@ -1020,6 +1020,111 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
+/**
+ * Server-Side Speech-to-Text Transcription Endpoint
+ * Powered by gemini-3.5-transcribe via @google/genai.
+ * Provides reliable desktop Chrome/Edge & embedded-frame voice answer capture
+ * whenever browser-native Web Speech API fails or returns blank transcripts.
+ */
+app.post('/api/transcribe', async (req, res) => {
+  try {
+    const { audioBase64, mimeType = 'audio/wav', lang = 'en' } = req.body || {};
+
+    if (!audioBase64 || typeof audioBase64 !== 'string' || !audioBase64.trim()) {
+      return res.status(400).json({ error: 'audioBase64 is required', transcript: '', empty: true });
+    }
+
+    const cleanBase64 = audioBase64.includes(',')
+      ? audioBase64.split(',').pop()!.trim()
+      : audioBase64.trim();
+
+    if (!cleanBase64 || cleanBase64.length < 100) {
+      return res.json({ transcript: '', empty: true });
+    }
+
+    if (cleanBase64.length > 9_000_000) {
+      return res.status(413).json({ error: 'Audio clip too large', transcript: '', empty: true });
+    }
+
+    const allowedMimeTypes = new Set([
+      'audio/wav',
+      'audio/wave',
+      'audio/x-wav',
+      'audio/webm',
+      'audio/mp4',
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/ogg',
+    ]);
+    const baseMime = String(mimeType).split(';')[0].trim().toLowerCase();
+    const safeMimeType = allowedMimeTypes.has(baseMime) ? baseMime : 'audio/wav';
+
+    const ai = getAi();
+    if (!ai) {
+      return res.status(503).json({
+        error: 'Transcription service unavailable',
+        transcript: '',
+        empty: true,
+      });
+    }
+
+    const langHint =
+      lang === 'hi'
+        ? 'Hindi or English (the speaker may say Hindi or English option numbers/phrases)'
+        : lang === 'as'
+        ? 'Assamese or English (the speaker may say Assamese or English option numbers/phrases)'
+        : 'English (the speaker may also speak Hindi or Assamese)';
+
+    const prompt = [
+      `Transcribe the spoken words in this audio clip accurately. Language hint: ${langHint}.`,
+      'Context: The speaker is answering a multiple-choice ADHD screening question (SNAP-IV) by saying an option number (1, 2, 3, 4, Option 1-4), an option phrase ("Not at all", "Just a little", "Quite a bit", "Very much", or Hindi/Assamese equivalents), or a short voice command ("Repeat", "Read options again", "Pause", "Next", "Yes", "No").',
+      'Output ONLY the verbatim spoken words with no quotes, no markdown, no timestamps, and no extra commentary. If there is only silence, breath, or background noise with no clear speech, output an empty string.',
+    ].join(' ');
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.5-transcribe',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: safeMimeType,
+              data: cleanBase64,
+            },
+          },
+          { text: prompt },
+        ],
+      },
+    });
+
+    let transcript = (response.text || '').trim();
+    // Strip wrapping quotes, backticks, or non-speech bracket markers
+    transcript = transcript
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .replace(/^\[(silence|no speech|inaudible|background noise|music|cough|noise)\]$/i, '')
+      .trim();
+
+    if (
+      !transcript ||
+      /^(silence|no speech|inaudible|background noise|none|n\/a|\.+)$/i.test(transcript)
+    ) {
+      return res.json({ transcript: '', empty: true });
+    }
+
+    return res.json({
+      transcript,
+      empty: false,
+      model: 'gemini-3.5-transcribe',
+    });
+  } catch (error: any) {
+    console.warn('[Transcribe] Gemini transcription error:', error?.message || error);
+    return res.status(200).json({
+      transcript: '',
+      empty: true,
+      error: error?.message || 'Transcription failed',
+    });
+  }
+});
+
 // ===================================================================
 // NON-FIREBASE SERVER-SIDE ADMIN AUTHENTICATION & CRM PERSISTENCE
 // ===================================================================
@@ -4294,10 +4399,19 @@ async function start() {
       ? __dirname
       : path.join(process.cwd(), 'dist');
 
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      })
+    );
     app.get('*', (req, res) => {
       const indexPath = path.join(distPath, 'index.html');
       if (fs.existsSync(indexPath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(indexPath);
       } else {
         res.status(200).send('<!doctype html><html><body><div id="root"></div></body></html>');

@@ -12,7 +12,7 @@ import {
   Sparkles,
   ListRestart,
 } from 'lucide-react';
-import { AppLanguage, VoiceSpeed } from '../services/voiceService';
+import { AppLanguage, VoiceService, VoiceSpeed } from '../services/voiceService';
 
 export interface QuestionAudioToolbarProps {
   isPlaying: boolean;
@@ -97,9 +97,9 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
       return 'Listening for answer — speak or tap any choice';
     }
 
-    if (lang === 'hi') return 'तैयार — सवाल और सभी विकल्प सुनने के लिए "बोलकर सुनाएँ" दबाएँ';
-    if (lang === 'as') return 'সাজু — প্ৰশ্ন আৰু সকলো বিকল্প শুনিবলৈ "পঢ়ি শুনাওক" টিপক';
-    return 'Ready — Click "Read Aloud" to hear question and all options';
+    if (lang === 'hi') return 'तैयार — सवाल और सभी विकल्प सुनने के लिए "बोलकर सुनाएँ" टैप करें';
+    if (lang === 'as') return 'সাজু — প্ৰশ্ন আৰু সকলো বিকল্প শুনিবলৈ "পঢ়ি শুনাওক" টেপ কৰক';
+    return 'Ready — Tap "Read Aloud" to hear the question and all options';
   };
 
   const getPlayButtonText = () => {
@@ -201,14 +201,20 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
         </div>
 
         {/* Auto-Read Toggle Control */}
-        <div className="flex items-center space-x-2 shrink-0 self-end sm:self-auto">
-          <span className="text-xs font-medium text-slate-300">
+        <label
+          htmlFor="toolbar-toggle-autoread-btn"
+          className="flex items-center space-x-2 shrink-0 self-end sm:self-auto min-h-[44px] sm:min-h-0 px-1 cursor-pointer select-none touch-manipulation"
+        >
+          <span className="text-xs font-medium text-slate-300 whitespace-nowrap">
             Auto-Read:
           </span>
           <button
             id="toolbar-toggle-autoread-btn"
             type="button"
-            onClick={() => onToggleAutoRead(!autoReadEnabled)}
+            onClick={() => {
+              VoiceService.unlockMobileAudio();
+              onToggleAutoRead(!autoReadEnabled);
+            }}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden touch-manipulation ${
               autoReadEnabled ? 'bg-purple-500' : 'bg-slate-700'
             }`}
@@ -216,8 +222,8 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
             aria-checked={autoReadEnabled}
             title={
               autoReadEnabled
-                ? 'Auto-read on navigation is ON (click to disable)'
-                : 'Auto-read on navigation is OFF (click to enable)'
+                ? 'Auto-read on navigation is ON (tap to disable)'
+                : 'Auto-read on navigation is OFF (tap to enable)'
             }
           >
             <span
@@ -228,7 +234,7 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
             />
           </button>
           <span
-            className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
+            className={`text-[11px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${
               autoReadEnabled
                 ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
                 : 'bg-slate-800 text-slate-400 border border-slate-700'
@@ -236,20 +242,23 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
           >
             {autoReadEnabled ? 'ON' : 'OFF'}
           </span>
-        </div>
+        </label>
       </div>
 
       {/* Main Interactive Row: Playback Buttons + Speed + Prev/Next */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
         {/* 1. Primary Playback Buttons */}
-        <div className="flex items-center flex-wrap gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:items-center sm:flex-wrap gap-2">
           {/* Read Aloud / Play */}
           {!isReadingActive && !isPaused && (
             <button
               id="toolbar-read-aloud-btn"
               type="button"
-              onClick={onPlay}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 active:scale-98 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-purple-500/20 transition-all cursor-pointer touch-manipulation"
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onPlay();
+              }}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 active:scale-[0.98] text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-purple-500/20 transition-all cursor-pointer touch-manipulation whitespace-nowrap"
               title="Start reading current question and all answer options"
             >
               <Play className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -263,7 +272,7 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
               id="toolbar-pause-audio-btn"
               type="button"
               onClick={onPause}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-98 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer touch-manipulation"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all cursor-pointer touch-manipulation whitespace-nowrap"
               title="Pause current audio playback"
             >
               <Pause className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -276,8 +285,11 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
             <button
               id="toolbar-resume-audio-btn"
               type="button"
-              onClick={onResume}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 active:scale-98 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-purple-500/20 transition-all cursor-pointer touch-manipulation"
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onResume();
+              }}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 active:scale-[0.98] text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-purple-500/20 transition-all cursor-pointer touch-manipulation whitespace-nowrap"
               title="Resume reading from where playback was paused"
             >
               <Play className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -289,8 +301,11 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
           <button
             id="toolbar-replay-audio-btn"
             type="button"
-            onClick={onReplay}
-            className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-98 text-slate-200 border border-slate-700/80 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation"
+            onClick={() => {
+              VoiceService.unlockMobileAudio();
+              onReplay();
+            }}
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 border border-slate-700/80 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap"
             title="Repeat current question and all options from the beginning"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -302,8 +317,13 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
             <button
               id="toolbar-read-options-again-btn"
               type="button"
-              onClick={onReadOptionsAgain}
-              className="min-h-[42px] px-3 py-2 rounded-xl bg-purple-900/40 hover:bg-purple-800/60 active:scale-98 text-purple-200 border border-purple-700/60 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs touch-manipulation"
+              onClick={() => {
+                VoiceService.unlockMobileAudio();
+                onReadOptionsAgain();
+              }}
+              className={`min-h-[44px] px-3 py-2 rounded-xl bg-purple-900/40 hover:bg-purple-800/60 active:scale-[0.98] text-purple-200 border border-purple-700/60 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs touch-manipulation whitespace-nowrap ${
+                !(isReadingActive || isPaused) ? 'col-span-2 sm:col-span-1' : ''
+              }`}
               title="Replay all answer options starting from Option 1"
             >
               <ListRestart className="w-3.5 h-3.5 text-purple-400 shrink-0" />
@@ -317,7 +337,7 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
               id="toolbar-stop-audio-btn"
               type="button"
               onClick={onStop}
-              className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950/40 hover:text-rose-300 hover:border-rose-800/80 active:scale-98 text-slate-300 border border-slate-700/80 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950/40 hover:text-rose-300 hover:border-rose-800/80 active:scale-[0.98] text-slate-300 border border-slate-700/80 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap"
               title="Stop audio playback completely"
             >
               <Square className="w-3.5 h-3.5 shrink-0" />
@@ -326,15 +346,15 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
           )}
         </div>
 
-        {/* 2. Speed + Prev/Next Row (compactly paired on mobile) */}
+        {/* 2. Speed + Prev/Next Row (compactly paired on mobile & tablet) */}
         <div className="flex items-center justify-between sm:justify-end flex-wrap gap-2">
           {/* Playback Speed Selector */}
-          <div className="flex items-center gap-1 bg-slate-800/90 p-1 rounded-xl border border-slate-700/70 text-xs">
+          <div className="flex items-center gap-1 bg-slate-800/90 p-1 rounded-xl border border-slate-700/70 text-xs flex-1 sm:flex-initial justify-between sm:justify-start">
             <div className="flex items-center gap-1 pl-1.5 pr-1 text-slate-400">
               <Gauge className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[11px] font-medium hidden sm:inline">Speed:</span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 flex-1 sm:flex-initial justify-end">
               {AVAILABLE_SPEEDS.map((spd) => {
                 const isSelected =
                   speechSpeed === spd ||
@@ -347,8 +367,11 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
                     key={spd}
                     id={`toolbar-speed-btn-${spd.replace('.', '_')}`}
                     type="button"
-                    onClick={() => onSpeedChange(spd)}
-                    className={`min-h-[36px] min-w-[40px] px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                    onClick={() => {
+                      VoiceService.unlockMobileAudio();
+                      onSpeedChange(spd);
+                    }}
+                    className={`min-h-[40px] sm:min-h-[36px] min-w-[42px] flex-1 sm:flex-initial px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer touch-manipulation whitespace-nowrap ${
                       isSelected
                         ? 'bg-purple-500 text-slate-950 shadow-xs'
                         : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
@@ -362,14 +385,14 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
             </div>
           </div>
 
-          {/* Question Navigation Controls */}
-          <div className="flex items-center gap-1.5">
+          {/* Question Navigation Controls (shown on tablet/desktop; mobile uses sticky thumb bar) */}
+          <div className="hidden sm:flex items-center gap-1.5">
             <button
               id="toolbar-prev-question-btn"
               type="button"
               onClick={onPrevious}
               disabled={!canGoPrevious}
-              className={`min-h-[40px] min-w-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-all touch-manipulation ${
+              className={`min-h-[44px] lg:min-h-[38px] min-w-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-all touch-manipulation whitespace-nowrap ${
                 canGoPrevious
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 cursor-pointer'
                   : 'bg-slate-800/40 text-slate-600 border-slate-800 cursor-not-allowed'
@@ -377,10 +400,10 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
               title={canGoPrevious ? 'Navigate to previous question' : 'This is the first question'}
             >
               <ChevronLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Prev</span>
+              <span className="hidden md:inline">Prev</span>
             </button>
 
-            <span className="text-xs font-mono font-semibold text-slate-400 px-1">
+            <span className="text-xs font-mono font-semibold text-slate-400 px-1 tabular-nums">
               {questionNumber}/{totalQuestions}
             </span>
 
@@ -389,14 +412,14 @@ export const QuestionAudioToolbar: React.FC<QuestionAudioToolbarProps> = ({
               type="button"
               onClick={onNext}
               disabled={!canGoNext}
-              className={`min-h-[40px] min-w-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-all touch-manipulation ${
+              className={`min-h-[44px] lg:min-h-[38px] min-w-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-all touch-manipulation whitespace-nowrap ${
                 canGoNext
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 cursor-pointer'
                   : 'bg-slate-800/40 text-slate-600 border-slate-800 cursor-not-allowed'
               }`}
               title={canGoNext ? 'Navigate to next question' : 'No next question'}
             >
-              <span className="hidden sm:inline">Next</span>
+              <span className="hidden md:inline">Next</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Pause, Play, Coffee, ArrowRight, ArrowLeft, Volume2, VolumeX, BookOpen, Mic, MicOff, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Pause, Play, Coffee, ArrowRight, ArrowLeft, Volume2, VolumeX, BookOpen, Mic, MicOff, Sparkles, CheckCircle2, SlidersHorizontal, ChevronDown, ChevronUp, RotateCcw, HelpCircle, Clock, Radio, AlertTriangle } from 'lucide-react';
 import { Header } from './components/Header';
 import { VoiceCompanionAvatar } from './components/VoiceCompanionAvatar';
 import { ActiveQuestionCard } from './components/ActiveQuestionCard';
@@ -14,6 +14,7 @@ import { LiveVoiceConversationModal } from './components/LiveVoiceConversationMo
 import { VerbatimQAModal } from './components/VerbatimQAModal';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { AdminAccessRestricted } from './components/AdminAccessRestricted';
+import { NoiseReductionControl } from './components/NoiseReductionControl';
 import { useAuth } from './context/AuthContext';
 import {
   SNAP_IV_26_CONFIG,
@@ -188,6 +189,7 @@ export default function App() {
       updateAssessmentVoiceState('IDLE');
       setSupportiveNotice('Read Only mode active. Spoken question reading is muted; voice introduction remains active.');
     } else {
+      VoiceService.unlockMobileAudio();
       setSupportiveNotice('Voice mode active. The companion will guide you through each question and option.');
       if (journeyStage === 'depression_test') {
         if (autoReadEnabled) {
@@ -220,6 +222,7 @@ export default function App() {
   const [speechSpeed, setSpeechSpeed] = useState<VoiceSpeed>('normal');
   const [viewMode, setViewMode] = useState<'patient' | 'clinician' | 'individuals'>('patient');
   const [isVerbatimQAModalOpen, setIsVerbatimQAModalOpen] = useState(false);
+  const [showMobileVoiceTools, setShowMobileVoiceTools] = useState(false);
   const {
     currentUser,
     authToken,
@@ -388,6 +391,8 @@ export default function App() {
   const [hasPaid, setHasPaid] = useState<boolean>(false);
   const [showPaymentPage, setShowPaymentPage] = useState<boolean>(false);
   const [highlightPaymentUpload, setHighlightPaymentUpload] = useState<boolean>(false);
+  const [introConsentGiven, setIntroConsentGiven] = useState<boolean>(false);
+  const introConsentGivenRef = useRef<boolean>(false);
   const [patientProfile, setPatientProfile] = useState<PatientProfile | null>(null);
   const [verifiedUpiScreenshot, setVerifiedUpiScreenshot] = useState<VerifiedUpiScreenshot | null>(null);
   const [highlightedTestScoreId, setHighlightedTestScoreId] = useState<string | null>(null);
@@ -935,6 +940,68 @@ export default function App() {
     }
   };
 
+  const enterAdhdTestDirectly = (effectiveProfile: PatientProfile | null) => {
+    isSubmittingAssessmentRef.current = false;
+    setSavedRecoveryBackup(null);
+    setShowPaymentPage(false);
+    setHighlightPaymentUpload(false);
+    VoiceService.cancel();
+    if (voiceEngine === 'live') {
+      LiveVoiceService.interruptSpeech();
+    }
+    setActiveInstrument(SNAP_IV_26_CONFIG);
+    activeInstrumentRef.current = SNAP_IV_26_CONFIG;
+    setCurrentQuestionIndex(0);
+    currentQuestionIndexRef.current = 0;
+    setJourneyStage('depression_test');
+    journeyStageRef.current = 'depression_test';
+    setIsSimplifiedActive(false);
+    setAmbiguityClarification(null);
+    setLiveTranscript('');
+    setSupportiveNotice(null);
+
+    // Initialize or restore 26 SNAP-IV items
+    let existingDepRecords = depressionRecords;
+    if (existingDepRecords.length !== SNAP_IV_26_CONFIG.questions.length) {
+      existingDepRecords = SNAP_IV_26_CONFIG.questions.map((q) => ({
+        question_id: q.question_id,
+        question_name: q.question_name,
+        category: q.category,
+        selected_option: -1,
+        score: 0,
+        answered: false,
+        confirmed_at: '',
+      }));
+      setDepressionRecords(existingDepRecords);
+    }
+    setRecords(existingDepRecords);
+    recordsRef.current = existingDepRecords;
+
+    // Immediately register started test in CRM as 'incomplete' (even if abandoned before Q1)
+    const startedDepSnapshot = buildLiveSessionSnapshot(
+      SNAP_IV_26_CONFIG,
+      existingDepRecords,
+      session,
+      effectiveProfile
+    );
+    syncTestTakerInputToCrm({
+      profile: effectiveProfile,
+      depSession: startedDepSnapshot,
+      depStatus: existingDepRecords.every((r) => r.answered) ? 'completed' : 'incomplete',
+    });
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    if (readQuestionTimeoutRef.current) {
+      clearTimeout(readQuestionTimeoutRef.current);
+    }
+    readQuestionTimeoutRef.current = setTimeout(() => {
+      readCurrentQuestion(0, SNAP_IV_26_CONFIG, false);
+    }, 350);
+  };
+
   const handlePaymentComplete = (profile: PatientProfile) => {
     setPatientProfile(profile);
     setHasPaid(true);
@@ -955,11 +1022,13 @@ export default function App() {
         profile,
         depSession: depressionSession || updatedSession,
       });
-    } else {
-      // Record intake/payment submission immediately in CRM (marked 'incomplete' until test finishes)
+    } else if (introConsentGivenRef.current) {
+      // User already gave Mandatory Consent on Page 1 (Intro) and completed Page 2 (Payment) -> start Question 1 directly
       syncTestTakerInputToCrm({ profile });
-
-      // Payment & screenshot verified in the beginning -> unlock assessment
+      enterAdhdTestDirectly(profile);
+    } else {
+      // Record intake/payment submission immediately in CRM and return to Intro page for Mandatory Consent
+      syncTestTakerInputToCrm({ profile });
       setJourneyStage('depression_intro');
       startNewSession(activeInstrument, profile, false);
     }
@@ -975,8 +1044,12 @@ export default function App() {
 
     setShowPaymentPage(false);
     setHighlightPaymentUpload(false);
-    setJourneyStage('depression_intro');
-    startNewSession(activeInstrument, patientProfile, false);
+    if (introConsentGivenRef.current) {
+      enterAdhdTestDirectly(patientProfile);
+    } else {
+      setJourneyStage('depression_intro');
+      startNewSession(activeInstrument, patientProfile, false);
+    }
   };
 
   useEffect(() => {
@@ -1412,8 +1485,21 @@ export default function App() {
     }
   };
 
+  // Keep latest utterance handler & ambiguity options in refs so asynchronous VoiceService callbacks never use stale React closures
+  const handleUserUtteranceRef = useRef<(spokenText: string, alternatives?: string[]) => Promise<void>>(
+    async () => {}
+  );
+  const ambiguityClarificationRef = useRef<{
+    questionText: string;
+    options: [number, number];
+  } | null>(null);
+  ambiguityClarificationRef.current = ambiguityClarification;
+  const micStatusRef = useRef<MicrophoneStatus>(micStatus);
+  micStatusRef.current = micStatus;
+
   /**
-   * Start speech recognition for user's voice input with reliable pause window and error handling
+   * Start speech recognition for user's voice input with dual-engine fallback
+   * (Browser Web Speech API + Server-Side Gemini Transcribe VAD) and fresh ref-backed callbacks
    */
   const startListeningForResponse = (langToUse?: AppLanguage) => {
     setMicNotice(null);
@@ -1433,12 +1519,12 @@ export default function App() {
       noSpeechTimerRef.current = null;
     }
 
-    if (!VoiceService.isSpeechRecognitionSupported()) {
-      let unsupportedMsg = 'Voice recognition is not supported in this browser. Please use Google Chrome or Safari, or tap your answer choices on screen.';
+    if (!VoiceService.isVoiceInputSupported()) {
+      let unsupportedMsg = 'Voice input is not supported in this browser. Please use Google Chrome or Microsoft Edge, or tap your answer choices on screen.';
       if (VoiceService.isIOS()) {
-        unsupportedMsg = 'Voice recognition is not supported in this browser on iOS. Please open this assessment in Safari or Chrome, or tap your choices on screen.';
+        unsupportedMsg = 'Voice input is not supported in this browser on iOS. Please open this assessment in Safari or Chrome, or tap your choices on screen.';
       } else if (VoiceService.isAndroid()) {
-        unsupportedMsg = 'Voice recognition is not supported in this browser on Android. Please open this assessment in Google Chrome, or tap your choices on screen.';
+        unsupportedMsg = 'Voice input is not supported in this browser on Android. Please open this assessment in Google Chrome, or tap your choices on screen.';
       }
       setMicNotice(unsupportedMsg);
       setIsListening(false);
@@ -1448,33 +1534,34 @@ export default function App() {
 
     setMicStatus('listening');
 
-    // Silence detection: If no speech is heard after 8.5 seconds of active listening, gently prompt user
+    // Gentle silence prompt after 12 seconds ONLY if idle and not actively transcribing or transitioning
     noSpeechTimerRef.current = setTimeout(async () => {
       if (
         journeyStageRef.current === 'depression_test' &&
         VoiceService.isListening() &&
+        micStatusRef.current !== 'processing' &&
         !activeTransitionRef.current &&
         !VoiceService.getAccumulatedTranscript()
       ) {
         setMicStatus('ready');
         const promptText =
           effectiveLang === 'hi'
-            ? 'मैं सुन रही हूँ। कृपया अपना उत्तर बोलें, जैसे विकल्प 1 या विकल्प 2, या स्क्रीन पर स्पर्श करें।'
+            ? 'मैं सुन रही हूँ। कृपया अपना उत्तर बोलें, जैसे विकल्प 1, विकल्प 2, या बिल्कुल नहीं, या स्क्रीन पर चुनें।'
             : effectiveLang === 'as'
             ? 'মই শুনি আছোঁ। অনুগ্ৰহ কৰি আপোনাৰ উত্তৰটো কওক, যেনে বিকল্প ১ বা বিকল্প ২।'
-            : "I'm listening. Please speak your answer, such as Option 1, Option 2, or tap your choice on the screen.";
+            : 'I am listening. Say Option 1 to Option 4, or say Not at all, Just a little, Quite a bit, or Very much.';
         setSupportiveNotice(promptText);
         VoiceService.stopListening();
         setIsListening(false);
-        await VoiceService.speak(promptText, { speed: speechSpeed, lang: effectiveLang });
+        await VoiceService.speak(promptText, { speed: speechSpeedRef.current, lang: effectiveLang });
         setLiveTranscript('');
         startListeningForResponse(effectiveLang);
       }
-    }, 8500);
+    }, 12000);
 
     const started = VoiceService.startListening(
       effectiveLang,
-      (transcript, isFinal) => {
+      (transcript, isFinal, alternatives) => {
         const trimmed = transcript.trim();
         if (!trimmed) return;
 
@@ -1498,11 +1585,13 @@ export default function App() {
         const currQ = activeInstrumentRef.current.questions[currentQuestionIndexRef.current];
         if (!currQ) return;
 
-        const norm = AiNormalizer.normalizeResponse(
-          trimmed,
+        const candidateAlts = alternatives && alternatives.length > 0 ? alternatives : [trimmed];
+        const activeLangNow = lockedLangRef.current || effectiveLang;
+        const norm = AiNormalizer.normalizeResponseWithAlternatives(
+          candidateAlts,
           currQ,
-          effectiveLang,
-          ambiguityClarification?.options
+          activeLangNow,
+          ambiguityClarificationRef.current?.options
         );
 
         // Accuracy gate: only treat as direct option match when confidence is clear (never low/partial)
@@ -1532,41 +1621,54 @@ export default function App() {
           }
           if (isFinal) {
             setMicStatus('processing');
-            handleUserUtterance(trimmed);
+            handleUserUtteranceRef.current(trimmed, candidateAlts);
           } else if (hasHighConfidenceOptionMatch || hasExplicitCommand) {
-            // Wait for brief post-speech stabilization so partial interim speech isn't captured prematurely
+            // Brief post-speech stabilization so partial interim speech resolves cleanly
             speechSilenceTimerRef.current = setTimeout(() => {
               setMicStatus('processing');
-              handleUserUtterance(trimmed);
-            }, 750);
+              handleUserUtteranceRef.current(trimmed, candidateAlts);
+            }, 650);
           } else {
-            // Medium-confidence interim match: allow fuller pause to finalize cleanly
             speechSilenceTimerRef.current = setTimeout(() => {
               setMicStatus('processing');
-              handleUserUtterance(trimmed);
-            }, 1100);
+              handleUserUtteranceRef.current(trimmed, candidateAlts);
+            }, 1050);
           }
           return;
         }
 
-        // 2. If response is incomplete or not yet recognized as an option (e.g. "I think...", "Option..."):
-        // Do NOT cut off the user during short pauses. Allow a generous conversational cadence buffer.
+        // 2. If response is incomplete or not yet recognized as an option:
         if (isFinal) {
           speechSilenceTimerRef.current = setTimeout(() => {
             setMicStatus('processing');
-            handleUserUtterance(trimmed);
-          }, 1200);
+            handleUserUtteranceRef.current(trimmed, candidateAlts);
+          }, 900);
         } else if (trimmed.length > 1) {
           speechSilenceTimerRef.current = setTimeout(() => {
             setMicStatus('processing');
-            handleUserUtterance(trimmed);
-          }, 1800);
+            handleUserUtteranceRef.current(trimmed, candidateAlts);
+          }, 1600);
         }
       },
       (error) => {
         console.warn('Speech recognition warning:', error);
         setMicNotice(error);
         setMicStatus('ready');
+      },
+      (status) => {
+        if (status === 'transcribing') {
+          if (noSpeechTimerRef.current) {
+            clearTimeout(noSpeechTimerRef.current);
+            noSpeechTimerRef.current = null;
+          }
+          setMicStatus('processing');
+        } else if (status === 'listening') {
+          setMicNotice(null);
+          setMicStatus('listening');
+          setIsListening(true);
+        } else {
+          setMicStatus('ready');
+        }
       }
     );
     setIsListening(started);
@@ -1599,20 +1701,24 @@ export default function App() {
   };
 
   /**
-   * Central processor for natural spoken responses
+   * Central processor for natural spoken responses (always reads fresh active question via refs)
    */
-  const handleUserUtterance = async (spokenText: string) => {
-    if (!currentQuestion) return;
+  const handleUserUtterance = async (spokenText: string, alternatives?: string[]) => {
+    const activeQuestion =
+      activeInstrumentRef.current.questions[currentQuestionIndexRef.current];
+    if (!activeQuestion) return;
 
     VoiceService.clearSilenceWatch();
     setIsProcessing(true);
     setInteractionState('PROCESSING');
 
     const activeLockedLang = lockedLangRef.current || lang;
-    const currentAmbiguity = ambiguityClarification?.options;
-    const norm = AiNormalizer.normalizeResponse(
-      spokenText,
-      currentQuestion,
+    const currentAmbiguity = ambiguityClarificationRef.current?.options;
+    const candidateAlts =
+      alternatives && alternatives.length > 0 ? alternatives : [spokenText];
+    const norm = AiNormalizer.normalizeResponseWithAlternatives(
+      candidateAlts,
+      activeQuestion,
       activeLockedLang,
       currentAmbiguity
     );
@@ -1893,7 +1999,7 @@ export default function App() {
     // 3b. Next Question / Continue Command
     if (norm.intent === 'next_question') {
       const qIdx = currentQuestionIndexRef.current;
-      const inst = activeInstrument;
+      const inst = activeInstrumentRef.current;
       if (qIdx < inst.questions.length - 1) {
         const nextIndex = qIdx + 1;
         currentQuestionIndexRef.current = nextIndex;
@@ -1936,7 +2042,7 @@ export default function App() {
         });
       }
       // If safety question, also record the response
-      if (currentQuestion.is_crisis_check) {
+      if (activeQuestion.is_crisis_check) {
         assignConfirmedOption(5, spokenText);
       }
       return;
@@ -2020,6 +2126,7 @@ export default function App() {
       return;
     }
   };
+  handleUserUtteranceRef.current = handleUserUtterance;
 
   /**
    * Unified Direct Answer Capture & Deterministic Scoring Assignment
@@ -2458,20 +2565,27 @@ export default function App() {
   };
 
   /**
-   * Start Depression Test (HDRS-17) upon patient clicking the red start button on introduction screen
+   * Handle clicking the primary button on the Intro screen (after Mandatory Consent is toggled ON):
+   * - Non-exempt unpaid users proceed to Page 2 (Payment Page) to register, pay & upload payment screenshot.
+   * - Payment-exempt admins or users with verified payment proof enter Question 1 directly.
    */
   const handleStartDepressionTest = async () => {
     if (isStartingTestRef.current) return;
     isStartingTestRef.current = true;
     try {
+      setIntroConsentGiven(true);
+      introConsentGivenRef.current = true;
       let effectiveProfile = patientProfile;
 
       if (isPaymentExemptAdmin) {
         // Server-side authoritative verification before granting payment bypass
         const access = await verifyAssessmentAccess();
         if (!access.paymentExempt) {
-          setHighlightPaymentUpload(true);
+          setHighlightPaymentUpload(false);
           setShowPaymentPage(true);
+          if (typeof window !== 'undefined') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
           return;
         }
         if (!effectiveProfile || effectiveProfile.paymentStatus !== 'paid') {
@@ -2487,65 +2601,16 @@ export default function App() {
           setPatientProfile(effectiveProfile);
         }
       } else if (!hasVerifiedUpiProof) {
-        // Only allow non-exempt visitors in the test section after a verified UPI payment screenshot is uploaded
-        setHighlightPaymentUpload(true);
+        // Navigate to Page 2 (Payment Page) so the user can register, pay, and upload payment screenshot
+        setHighlightPaymentUpload(false);
         setShowPaymentPage(true);
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
         return;
       }
 
-      isSubmittingAssessmentRef.current = false;
-      setSavedRecoveryBackup(null);
-      VoiceService.cancel();
-      if (voiceEngine === 'live') {
-        LiveVoiceService.interruptSpeech();
-      }
-      setActiveInstrument(SNAP_IV_26_CONFIG);
-      activeInstrumentRef.current = SNAP_IV_26_CONFIG;
-      setCurrentQuestionIndex(0);
-      currentQuestionIndexRef.current = 0;
-      setJourneyStage('depression_test');
-      journeyStageRef.current = 'depression_test';
-      setIsSimplifiedActive(false);
-      setAmbiguityClarification(null);
-      setLiveTranscript('');
-      setSupportiveNotice(null);
-
-      // Initialize or restore 26 SNAP-IV items
-      let existingDepRecords = depressionRecords;
-      if (existingDepRecords.length !== SNAP_IV_26_CONFIG.questions.length) {
-        existingDepRecords = SNAP_IV_26_CONFIG.questions.map((q) => ({
-          question_id: q.question_id,
-          question_name: q.question_name,
-          category: q.category,
-          selected_option: -1,
-          score: 0,
-          answered: false,
-          confirmed_at: '',
-        }));
-        setDepressionRecords(existingDepRecords);
-      }
-      setRecords(existingDepRecords);
-      recordsRef.current = existingDepRecords;
-
-      // Immediately register started test in CRM as 'incomplete' (even if abandoned before Q1)
-      const startedDepSnapshot = buildLiveSessionSnapshot(
-        SNAP_IV_26_CONFIG,
-        existingDepRecords,
-        session,
-        effectiveProfile
-      );
-      syncTestTakerInputToCrm({
-        profile: effectiveProfile,
-        depSession: startedDepSnapshot,
-        depStatus: existingDepRecords.every((r) => r.answered) ? 'completed' : 'incomplete',
-      });
-
-      if (readQuestionTimeoutRef.current) {
-        clearTimeout(readQuestionTimeoutRef.current);
-      }
-      readQuestionTimeoutRef.current = setTimeout(() => {
-        readCurrentQuestion(0, SNAP_IV_26_CONFIG, false);
-      }, 350);
+      enterAdhdTestDirectly(effectiveProfile);
     } finally {
       setTimeout(() => {
         isStartingTestRef.current = false;
@@ -2571,6 +2636,8 @@ export default function App() {
     } catch {}
     setDepressionSession(null);
     setDepressionRecords([]);
+    setIntroConsentGiven(false);
+    introConsentGivenRef.current = false;
     setIsCompleted(false);
     setJourneyStage('depression_intro');
     journeyStageRef.current = 'depression_intro';
@@ -2816,7 +2883,13 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 py-4 sm:p-6 lg:p-8 pb-safe">
+      <main
+        className={`flex-1 max-w-7xl w-full mx-auto px-3 py-4 sm:p-6 lg:p-8 ${
+          viewMode === 'patient' && (!showPaymentPage || isPaymentExemptAdmin) && journeyStage === 'depression_test'
+            ? 'pb-28 lg:pb-8'
+            : 'pb-safe'
+        }`}
+      >
         {/* Safety Crisis Alert (if active) */}
         {crisisSafetyActive && (
           <CrisisSafetyBanner
@@ -3027,51 +3100,52 @@ export default function App() {
           /* Active Voice Screening Interface */
           <div className="space-y-5">
             {/* Assessment Journey Bar */}
-            <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+            <div className="bg-white border border-stone-200 rounded-2xl p-3 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 shadow-xs bg-purple-700 text-white">
                   1
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
                       Assessment Stage 1
                     </span>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200 whitespace-nowrap">
                       {`${activeInstrument.instrument_id} (${activeInstrument.num_questions} Items)`}
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-stone-900 mt-0.5">
+                  <p className="text-sm font-bold text-stone-900 mt-0.5 truncate">
                     {activeInstrument.instrument_name}
                   </p>
                 </div>
               </div>
 
               {/* Controls on the right: Voice Intro Option or Read Only Badge */}
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap">
                 {/* Voice Intro Option (Voice Mode Only) or Read Only Status Badge */}
                 {interactionMode === 'voice' ? (
                   <div
                     id="assessment-voice-intro-control"
-                    className="flex items-center space-x-1 bg-stone-100/90 border border-stone-200 rounded-xl p-0.5 shadow-2xs"
+                    className="flex items-center space-x-1 bg-stone-100/90 border border-stone-200 rounded-xl p-1 shadow-2xs"
                     title="Voice Introduction: Turn spoken introductory guidance ON or OFF"
                   >
-                    <div className="flex items-center gap-1.5 pl-2 pr-1 text-stone-600 font-bold text-xs">
+                    <div className="flex items-center gap-1.5 pl-2 pr-1 text-stone-600 font-bold text-xs whitespace-nowrap">
                       {depressionVoiceIntroEnabled ? (
-                        <Volume2 className="w-3.5 h-3.5 text-purple-700" />
+                        <Volume2 className="w-3.5 h-3.5 text-purple-700 shrink-0" />
                       ) : (
-                        <VolumeX className="w-3.5 h-3.5 text-stone-500" />
+                        <VolumeX className="w-3.5 h-3.5 text-stone-500 shrink-0" />
                       )}
-                      <span className="hidden sm:inline">Voice Intro:</span>
+                      <span>Voice Intro:</span>
                     </div>
                     <button
                       id="assessment-voice-intro-on-btn"
                       type="button"
                       onClick={() => {
+                        VoiceService.unlockMobileAudio();
                         handleToggleDepressionVoiceIntro(true);
                         setSupportiveNotice('Voice introduction enabled (ON). Spoken guidance is active.');
                       }}
-                      className={`px-2.5 py-1 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
+                      className={`min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-lg font-bold text-xs transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
                         depressionVoiceIntroEnabled
                           ? 'bg-purple-700 text-white shadow-2xs'
                           : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/60'
@@ -3087,7 +3161,7 @@ export default function App() {
                         handleToggleDepressionVoiceIntro(false);
                         setSupportiveNotice('Voice introduction disabled (OFF). Silent text-only mode.');
                       }}
-                      className={`px-2.5 py-1 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
+                      className={`min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-lg font-bold text-xs transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
                         !depressionVoiceIntroEnabled
                           ? 'bg-stone-800 text-white shadow-2xs'
                           : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/60'
@@ -3100,10 +3174,10 @@ export default function App() {
                 ) : (
                   <div
                     id="assessment-readonly-badge"
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-stone-100 border border-stone-200 rounded-xl text-stone-700 font-bold text-xs shadow-2xs"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-stone-100 border border-stone-200 rounded-xl text-stone-700 font-bold text-xs shadow-2xs whitespace-nowrap"
                     title="Read Only mode is currently active (All voice audio is turned off)"
                   >
-                    <BookOpen className="w-3.5 h-3.5 text-stone-600" />
+                    <BookOpen className="w-3.5 h-3.5 text-stone-600 shrink-0" />
                     <span>Read Only Mode</span>
                   </div>
                 )}
@@ -3122,13 +3196,14 @@ export default function App() {
                 onToggleInteractionMode={handleInteractionModeChange}
                 onInterruptAndSpeak={handleInterruptAndSpeak}
                 onToggleMic={() => {
-                  if (isListening) {
+                  if (isListening && !isSpeaking) {
                     VoiceService.stopListening();
                     setIsListening(false);
                   } else {
-                    if (isSpeaking) {
+                    if (isSpeaking || VoiceService.isSpeaking()) {
                       VoiceService.cancel(true);
                       setIsSpeaking(false);
+                      setCurrentReadingOptionId(undefined);
                     }
                     startListeningForResponse();
                   }
@@ -3140,6 +3215,7 @@ export default function App() {
                 onRequestMicPermission={() => {
                   VoiceService.requestMicrophoneAccess().then((res) => {
                     if (res.granted) {
+                      VoiceService.releaseMicrophoneResources();
                       startListeningForResponse();
                     } else if (res.error) {
                       setMicNotice(res.error);
@@ -3177,101 +3253,296 @@ export default function App() {
 
             {/* Right Column (or Full Width on Mobile): Focused Question & Choices Card */}
             <div className="col-span-1 lg:col-span-8">
-              {/* Mobile & Tablet Compact Voice Companion Bar (< 1024px) */}
+              {/* Mobile & Tablet Compact Voice Companion Bar (< 1024px) with full desktop feature parity */}
               <div className="block lg:hidden mb-3">
-                <div className="bg-white/95 backdrop-blur-md border border-stone-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="relative shrink-0">
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-purple-700 via-purple-600 to-violet-500 p-0.5 shadow-xs flex items-center justify-center">
-                        <img
-                          src="/assets/aistudio/generated_companion_avatar_1772428628045.png"
-                          alt="Companion"
-                          className="w-full h-full rounded-full object-cover"
-                        />
+                <div className="bg-white/95 backdrop-blur-md border border-stone-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="relative shrink-0">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-purple-700 via-purple-600 to-violet-500 p-0.5 shadow-xs flex items-center justify-center">
+                          <img
+                            src="/assets/aistudio/generated_companion_avatar_1772428628045.png"
+                            alt="Companion"
+                            className="w-full h-full rounded-full object-cover"
+                          />
+                        </div>
+                        {isSpeaking && (
+                          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-500 ring-2 ring-white animate-pulse" />
+                        )}
+                        {isListening && !isSpeaking && (
+                          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-violet-500 ring-2 ring-white animate-ping" />
+                        )}
                       </div>
-                      {isSpeaking && (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-500 ring-2 ring-white animate-pulse" />
-                      )}
-                      {isListening && !isSpeaking && (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-violet-500 ring-2 ring-white animate-ping" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-bold text-stone-900 truncate">
-                          {voiceEngine === 'live' ? 'Live Voice AI' : 'Female Companion'}
-                        </span>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full border ${
-                          isSpeaking
-                            ? 'bg-amber-50 text-amber-900 border-amber-300'
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs sm:text-sm font-bold text-stone-900 truncate">
+                            {voiceEngine === 'live' ? 'Live Voice AI' : 'Female Companion'}
+                          </span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                            isSpeaking
+                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                              : isListening
+                              ? 'bg-violet-50 text-violet-900 border-violet-300'
+                              : 'bg-stone-100 text-stone-600 border-stone-200'
+                          }`}>
+                            {isSpeaking ? 'Reading Aloud' : isListening ? 'Listening' : 'Ready'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-500 truncate mt-0.5">
+                          {isSpeaking
+                            ? 'Tap Speak Now to interrupt & answer'
                             : isListening
-                            ? 'bg-violet-50 text-violet-900 border-violet-300'
-                            : 'bg-stone-100 text-stone-600 border-stone-200'
-                        }`}>
-                          {isSpeaking ? 'Reading Aloud' : isListening ? 'Listening' : 'Ready'}
-                        </span>
+                            ? 'Speak your option (e.g. "Option 2" or "Quite a bit")'
+                            : 'Tap mic or any option card to answer'}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-stone-500 truncate">
-                        {isSpeaking
-                          ? 'Microphone force-muted during audio'
-                          : isListening
-                          ? 'Microphone active • Speak choice or tap'
-                          : 'Tap mic or option to respond'}
-                      </p>
+                    </div>
+
+                    {/* Quick controls on mobile & tablet */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        id="mobile-companion-mic-btn"
+                        type="button"
+                        onClick={() => {
+                          VoiceService.unlockMobileAudio();
+                          if (interactionMode === 'read_only') {
+                            handleInteractionModeChange('voice');
+                          }
+                          if (isListening && !isSpeaking) {
+                            VoiceService.stopListening();
+                            setIsListening(false);
+                          } else {
+                            if (isSpeaking || VoiceService.isSpeaking()) {
+                              VoiceService.cancel(true);
+                              setIsSpeaking(false);
+                              setCurrentReadingOptionId(undefined);
+                            }
+                            startListeningForResponse();
+                          }
+                        }}
+                        className={`min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer whitespace-nowrap touch-manipulation ${
+                          isSpeaking
+                            ? 'bg-amber-600 hover:bg-amber-700 text-white active:scale-95'
+                            : isListening
+                            ? 'bg-violet-600 text-white shadow-violet-600/20 active:scale-95'
+                            : 'bg-purple-700 hover:bg-purple-800 text-white active:scale-95'
+                        }`}
+                        title={
+                          isSpeaking
+                            ? 'Tap to interrupt reading and speak your answer'
+                            : isListening
+                            ? 'Tap to pause microphone'
+                            : 'Tap to speak your answer'
+                        }
+                      >
+                        <Mic className={`w-4 h-4 shrink-0 ${isListening && !isSpeaking ? 'animate-pulse' : ''}`} />
+                        {isListening && !isSpeaking ? (
+                          <span className="flex items-end gap-0.5 h-3.5" aria-hidden="true">
+                            {[0, 1, 2].map((bar) => (
+                              <span
+                                key={bar}
+                                className="w-0.5 rounded-full bg-white transition-all duration-75"
+                                style={{
+                                  height: `${Math.max(4, Math.min(14, Math.round((audioLevel / 100) * 14 * (bar === 1 ? 1.15 : 0.75) + 4)))}px`,
+                                }}
+                              />
+                            ))}
+                          </span>
+                        ) : null}
+                        <span className="hidden sm:inline">
+                          {isSpeaking ? 'Speak Now' : isListening ? 'Listening' : 'Speak'}
+                        </span>
+                      </button>
+
+                      <button
+                        id="mobile-companion-tools-toggle"
+                        type="button"
+                        onClick={() => setShowMobileVoiceTools((prev) => !prev)}
+                        aria-expanded={showMobileVoiceTools}
+                        className={`min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
+                          showMobileVoiceTools
+                            ? 'bg-purple-50 border-purple-300 text-purple-900'
+                            : 'bg-stone-50 border-stone-200 hover:bg-stone-100 text-stone-700'
+                        }`}
+                        title="Voice engine, noise filter, and voice help tools"
+                      >
+                        <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">Voice Tools</span>
+                        {showMobileVoiceTools ? (
+                          <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                      </button>
                     </div>
                   </div>
 
-                  {/* Quick controls on mobile */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isListening) {
-                          VoiceService.stopListening();
-                          setIsListening(false);
-                        } else {
-                          if (isSpeaking) {
-                            VoiceService.cancel(true);
-                            setIsSpeaking(false);
-                          }
-                          startListeningForResponse();
-                        }
-                      }}
-                      disabled={isSpeaking}
-                      className={`min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all touch-manipulation ${
-                        isSpeaking
-                          ? 'bg-amber-100 text-amber-900 border border-amber-300 opacity-80 cursor-not-allowed'
-                          : isListening
-                          ? 'bg-violet-600 text-white shadow-violet-600/20 active:scale-95'
-                          : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 active:scale-95'
-                      }`}
-                      title={isSpeaking ? 'Microphone muted during speech' : isListening ? 'Tap to pause mic' : 'Tap to speak'}
-                    >
-                      {isSpeaking ? (
-                        <MicOff className="w-4 h-4" />
-                      ) : isListening ? (
-                        <Mic className="w-4 h-4 animate-pulse" />
-                      ) : (
-                        <Mic className="w-4 h-4" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {isSpeaking ? 'Muted' : isListening ? 'Listening' : 'Tap to Speak'}
-                      </span>
-                    </button>
+                  {/* Inline Microphone Notice on Mobile/Tablet */}
+                  {micNotice && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                        <span className="leading-snug">{micNotice}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          VoiceService.unlockMobileAudio();
+                          VoiceService.requestMicrophoneAccess().then((res) => {
+                            if (res.granted) {
+                              VoiceService.releaseMicrophoneResources();
+                              setMicNotice(null);
+                              startListeningForResponse();
+                            } else if (res.error) {
+                              setMicNotice(res.error);
+                            }
+                          });
+                        }}
+                        className="w-full sm:w-auto min-h-[44px] px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs shrink-0 cursor-pointer whitespace-nowrap touch-manipulation"
+                      >
+                        Allow Microphone
+                      </button>
+                    </div>
+                  )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleInteractionModeChange(interactionMode === 'voice' ? 'read_only' : 'voice')}
-                      className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl border border-stone-200 hover:bg-stone-100 text-stone-600 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
-                      title={interactionMode === 'voice' ? 'Switch to Read Only (Silent)' : 'Switch to Voice Guidance'}
-                    >
-                      {interactionMode === 'voice' ? (
-                        <Volume2 className="w-4 h-4 text-purple-700" />
-                      ) : (
-                        <BookOpen className="w-4 h-4 text-stone-500" />
-                      )}
-                    </button>
-                  </div>
+                  {/* Expandable Mobile/Tablet Voice Controls Drawer (Desktop Companion Parity) */}
+                  {showMobileVoiceTools && (
+                    <div className="pt-2.5 border-t border-stone-200 space-y-2.5 animate-in fade-in slide-in-from-top-1 duration-150">
+                      {/* Row 1: Mode + Voice Engine + Live Voice Chat */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleInteractionModeChange(interactionMode === 'voice' ? 'read_only' : 'voice')}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
+                            interactionMode === 'voice'
+                              ? 'bg-purple-50 border-purple-300 text-purple-900'
+                              : 'bg-stone-100 border-stone-300 text-stone-700'
+                          }`}
+                        >
+                          {interactionMode === 'voice' ? (
+                            <>
+                              <Volume2 className="w-4 h-4 text-purple-700 shrink-0" />
+                              <span>Voice Guidance: ON</span>
+                            </>
+                          ) : (
+                            <>
+                              <BookOpen className="w-4 h-4 text-stone-600 shrink-0" />
+                              <span>Read Only Mode</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            const next = voiceEngine === 'live' ? 'standard' : 'live';
+                            setVoiceEngine(next);
+                            const inActiveTest = journeyStageRef.current === 'depression_test';
+                            if (next === 'live') {
+                              LiveVoiceService.connect(lang, `Assessment in ${lang}`);
+                              if (inActiveTest) {
+                                readCurrentQuestion(currentQuestionIndex, activeInstrument, isSimplifiedActive, speechSpeed);
+                              }
+                            } else {
+                              LiveVoiceService.interruptSpeech();
+                              if (inActiveTest) {
+                                readCurrentQuestion(currentQuestionIndex, activeInstrument, isSimplifiedActive, speechSpeed);
+                              }
+                            }
+                          }}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
+                            voiceEngine === 'live'
+                              ? 'bg-indigo-50 border-indigo-300 text-indigo-900'
+                              : 'bg-stone-50 border-stone-200 text-stone-700'
+                          }`}
+                        >
+                          <Radio className="w-4 h-4 shrink-0" />
+                          <span>Engine: {voiceEngine === 'live' ? 'Live Voice AI' : 'Standard TTS'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            VoiceService.cancel();
+                            setIsLiveVoiceModalOpen(true);
+                          }}
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
+                        >
+                          <Sparkles className="w-4 h-4 text-purple-200 shrink-0" />
+                          <span>Live Voice Chat</span>
+                        </button>
+                      </div>
+
+                      {/* Row 2: Noise Reduction & Environment Profile (Quiet Room default) */}
+                      <div className="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2">
+                        <span className="text-[11px] font-bold text-stone-600 uppercase tracking-wider">
+                          Mic Filter
+                        </span>
+                        <NoiseReductionControl compact />
+                      </div>
+
+                      {/* Row 3: Quick Voice Prompts */}
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            handleTriggerVoicePrompt('repeat');
+                          }}
+                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Repeat</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            handleTriggerVoicePrompt('simplify');
+                          }}
+                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                        >
+                          <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Explain Simply</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            handleTriggerVoicePrompt(isPaused ? 'resume' : 'pause');
+                          }}
+                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                        >
+                          {isPaused ? <Play className="w-3.5 h-3.5 shrink-0" /> : <Pause className="w-3.5 h-3.5 shrink-0" />}
+                          <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            handleTriggerVoicePrompt('more_time');
+                          }}
+                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                        >
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>More Time</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            VoiceService.unlockMobileAudio();
+                            handleTriggerVoicePrompt('break');
+                          }}
+                          className="col-span-2 sm:col-span-1 min-h-[44px] px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+                        >
+                          <Coffee className="w-3.5 h-3.5 shrink-0" />
+                          <span>Take a Break</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
               {isPaused && (
@@ -3313,6 +3584,7 @@ export default function App() {
                   autoReadEnabled={autoReadEnabled}
                   onToggleAutoRead={handleToggleAutoRead}
                   onPlayAudio={() => {
+                    VoiceService.unlockMobileAudio();
                     readCurrentQuestion(
                       currentQuestionIndex,
                       activeInstrument,
@@ -3327,6 +3599,7 @@ export default function App() {
                   onPauseAudio={handleInterruptAndPause}
                   onResumeAudio={handleResumeReading}
                   onReplayAudio={() => {
+                    VoiceService.unlockMobileAudio();
                     readCurrentQuestion(
                       currentQuestionIndex,
                       activeInstrument,
@@ -3386,13 +3659,15 @@ export default function App() {
                   isListening={isListening}
                   audioLevel={audioLevel}
                   onToggleMic={() => {
-                    if (isListening) {
+                    VoiceService.unlockMobileAudio();
+                    if (isListening && !isSpeaking) {
                       VoiceService.stopListening();
                       setIsListening(false);
                     } else {
-                      if (isSpeaking) {
+                      if (isSpeaking || VoiceService.isSpeaking()) {
                         VoiceService.cancel(true);
                         setIsSpeaking(false);
+                        setCurrentReadingOptionId(undefined);
                       }
                       startListeningForResponse();
                     }
@@ -3404,8 +3679,10 @@ export default function App() {
                   micStatus={micStatus}
                   scoringConfigured={activeInstrument.scoring_configured !== false}
                   onRequestMicPermission={() => {
+                    VoiceService.unlockMobileAudio();
                     VoiceService.requestMicrophoneAccess().then((res) => {
                       if (res.granted) {
+                        VoiceService.releaseMicrophoneResources();
                         startListeningForResponse();
                       } else if (res.error) {
                         setMicNotice(res.error);
@@ -3434,7 +3711,13 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-stone-200 bg-white py-4 text-center text-xs text-stone-500">
+      <footer
+        className={`border-t border-stone-200 bg-white py-4 text-center text-xs text-stone-500 ${
+          viewMode === 'patient' && (!showPaymentPage || isPaymentExemptAdmin) && journeyStage === 'depression_test'
+            ? 'pb-24 lg:pb-4'
+            : 'pb-safe'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>
             Clinical Screening Scoring Engine • Deterministic Option-to-Score Mapping

@@ -149,7 +149,7 @@ export const PatientResultsView: React.FC<PatientResultsViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {session.subscale_scores.map((sub) => {
                 const rule = resolvedInstrument.subscales.find((r) => r.subscale_id === sub.subscale_id);
                 const avg =
@@ -285,10 +285,13 @@ export const PatientResultsView: React.FC<PatientResultsViewProps> = ({
         <div className="flex flex-col items-center justify-center space-y-2">
           <button
             type="button"
-            onClick={onHearResultAgain}
+            onClick={() => {
+              VoiceService.unlockMobileAudio();
+              onHearResultAgain();
+            }}
             className={`w-full sm:w-auto min-h-[48px] flex items-center justify-center space-x-3 px-6 sm:px-8 py-3.5 rounded-2xl text-sm font-bold shadow-sm transition-all transform active:scale-[0.98] cursor-pointer touch-manipulation ${
               isSpeaking
-                ? 'bg-purple-700 text-white ring-4 ring-purple-200 animate-pulse'
+                ? 'bg-purple-700 text-white ring-4 ring-purple-200'
                 : 'bg-purple-600 hover:bg-purple-700 text-white hover:shadow-md'
             }`}
           >
@@ -350,7 +353,7 @@ export const PatientResultsView: React.FC<PatientResultsViewProps> = ({
                 onClick={onOpenLiveVoice}
                 className="w-full sm:w-auto min-h-[44px] flex items-center justify-center space-x-1.5 px-4 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-semibold transition-colors shadow-xs cursor-pointer touch-manipulation"
               >
-                <Sparkles className="w-3.5 h-3.5 text-purple-200 animate-pulse" />
+                <Sparkles className="w-3.5 h-3.5 text-purple-200" />
                 <span>Discuss Results with Voice Companion</span>
               </button>
             )}
